@@ -1,0 +1,153 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { fechaCorta, hms, ordenar } from './reglas';
+import type { Ajustes, Fila, Operador } from './tipos';
+
+type Valor = string | number;
+export interface Hoja { nombre: string; celdas: Map<string, Valor> }
+export interface Filtro { operador: Operador | 'todo'; desde?: string; hasta?: string }
+
+const PRIMERA = 5;
+const HUECOS = 47; // filas de datos del formato original
+const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const xml = (b: Uint8Array) => new DOMParser().parseFromString(strFromU8(b), 'application/xml');
+const serie = (iso: string) => Date.parse(iso + 'T00:00:00Z') / 86400000 + 25569;
+const aIso = (n: number) => new Date(Math.round((Math.floor(n) - 25569) * 86400000)).toISOString().slice(0, 10);
+const fraccion = (h: string) => (Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5))) / 1440;
+const aHora = (n: number) => { const m = Math.round((n % 1) * 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+
+export function filtrar(filas: Fila[], f: Filtro): Fila[] {
+  return ordenar(filas).filter((x) => (f.operador === 'todo' || x.operador === f.operador) && (!f.desde || x.fecha >= f.desde) && (!f.hasta || x.fecha <= f.hasta));
+}
+
+export async function exportar(plantilla: Uint8Array, todas: Fila[], a: Ajustes, filtro: Filtro): Promise<Uint8Array> {
+  const z = unzipSync(plantilla);
+  const filas = filtrar(todas, filtro);
+  let textos = strFromU8(z['xl/sharedStrings.xml']);
+  let n = (textos.match(/<si>/g) ?? []).length;
+  const nuevos: string[] = [];
+  const indice = new Map<string, number>();
+  const texto = (s: string) => {
+    if (!indice.has(s)) { indice.set(s, n++); nuevos.push(`<si><t xml:space="preserve">${esc(s)}</t></si>`); }
+    return indice.get(s)!;
+  };
+  const celda = (ref: string, estilo: string, v?: Valor | null, formula?: string) => {
+    const s = `<c r="${ref}" s="${estilo}"`;
+    if (formula) return `${s}><f>${formula}</f><v>${v}</v></c>`;
+    if (v === undefined || v === null || v === '') return s + '/>';
+    return typeof v === 'number' ? `${s}><v>${v}</v></c>` : `${s} t="s"><v>${texto(v)}</v></c>`;
+  };
+  /** Copia la fila modelo a otra posición y rellena sus celdas */
+  const rellenar = (modelo: string, r: number, valores: Record<string, Valor | null | undefined>, formulas: Record<string, string> = {}) =>
+    modelo.replace(/<row r="\d+"/, `<row r="${r}"`).replace(/<c r="([A-Z]+)\d+" s="(\d+)"([^>]*?)(?:\/>|>(.*?)<\/c>)/g, (todo, col, s, _attr, dentro) =>
+      col in valores ? celda(col + r, s, valores[col], formulas[col]) : dentro ? todo.replace(/r="[A-Z]+\d+"/, `r="${col + r}"`) : celda(col + r, s));
+
+  let h2 = strFromU8(z['xl/worksheets/sheet2.xml']);
+  const modelo = new Map([...h2.matchAll(/<row r="(\d+)"[^>]*?(?:\/>|>.*?<\/row>)/gs)].map((m) => [Number(m[1]), m[0]]));
+  const total = Math.max(HUECOS, filas.length), ultima = PRIMERA + total - 1, pie = ultima + 1;
+  const suma = { h: 0, m: 0, s: 0, a: 0 };
+  let cuerpo = '';
+  for (let i = 0; i < total; i++) {
+    const f = filas[i], r = PRIMERA + i;
+    const t = f && f.segundos !== null ? hms(f.segundos) : null;
+    if (t) { suma.h += t.h; suma.m += t.m; suma.s += t.s; }
+    suma.a += f?.aterrizajes ?? 0;
+    const marca = f && filtro.operador === 'todo' && f.operador ? `Operador: ${a.numeros[f.operador] || 'sin número'} (${f.operador === 'personal' ? 'Personal' : a.nombreServicio || 'Servicio'}). ` : '';
+    cuerpo += rellenar(modelo.get(i === 0 ? 5 : i === total - 1 ? 7 : 6)!, r, f ? {
+      A: f.fecha ? serie(f.fecha) : null, B: f.lugar, C: f.salida ? fraccion(f.salida) : null, D: f.llegada ? fraccion(f.llegada) : null,
+      E: f.dronTexto, F: f.registro, G: t?.h, H: t?.m, I: t?.s, J: f.aterrizajes, K: f.actividad, L: t?.h, M: t?.m, N: t?.s, U: marca + f.observaciones,
+    } : {});
+  }
+  const valores: Record<string, number> = { G: suma.h, H: suma.m, I: suma.s, J: suma.a, L: suma.h, M: suma.m, N: suma.s, O: 0, P: 0, Q: 0, R: 0, S: 0, T: 0 };
+  const formulas = Object.fromEntries(Object.keys(valores).map((c) => [c, `SUM(${c}${PRIMERA}:${c}${ultima})`]));
+  const final = [
+    rellenar(modelo.get(8)!, pie, valores, formulas),
+    rellenar(modelo.get(9)!, pie + 1, {}),
+    rellenar(modelo.get(10)!, pie + 2, { G: suma.h + suma.m / 60 + suma.s / 3600 }, { G: `(H${pie}/60)+(I${pie}/3600)+G${pie}` }),
+    rellenar(modelo.get(11)!, pie + 3, {}), rellenar(modelo.get(12)!, pie + 4, {}),
+  ].join('');
+  const cabecera = [1, 2, 3, 4].map((i) => modelo.get(i)).join('');
+  h2 = h2.replace(/<sheetData>.*<\/sheetData>/s, () => `<sheetData>${cabecera}${cuerpo}${final}</sheetData>`).replace('U8:U12', `U${pie}:U${pie + 4}`);
+
+  const portada: Record<string, string> = { B4: a.nombre, B7: a.numeros[filtro.operador === 'servicio' ? 'servicio' : 'personal'], B8: a.licencia, B10: a.direccion };
+  const h1 = strFromU8(z['xl/worksheets/sheet1.xml']).replace(/<c r="(B4|B7|B8|B10)" s="(\d+)"\/>/g, (_t, ref, s) => celda(ref, s, portada[ref]));
+
+  z['xl/worksheets/sheet1.xml'] = strToU8(h1);
+  z['xl/worksheets/sheet2.xml'] = strToU8(h2);
+  textos = textos.replace('</sst>', () => nuevos.join('') + '</sst>');
+  z['xl/sharedStrings.xml'] = strToU8(textos);
+  return zipSync(z);
+}
+
+/** Valores de cada hoja de un .xlsx, sin fórmulas ni formatos */
+export function leerCeldas(b: Uint8Array): Hoja[] {
+  const z = unzipSync(b);
+  const texto = (e: Element) => [...e.getElementsByTagName('t')].filter((t) => t.parentElement?.tagName !== 'rPh').map((t) => t.textContent).join('');
+  const comunes = z['xl/sharedStrings.xml'] ? [...xml(z['xl/sharedStrings.xml']).getElementsByTagName('si')].map(texto) : [];
+  const rutas = new Map([...xml(z['xl/_rels/workbook.xml.rels']).getElementsByTagName('Relationship')].map((r) => [r.getAttribute('Id'), r.getAttribute('Target')!]));
+  return [...xml(z['xl/workbook.xml']).getElementsByTagName('sheet')].map((s) => {
+    const ruta = rutas.get(s.getAttribute('r:id'))!;
+    const celdas = new Map<string, Valor>();
+    for (const c of xml(z[ruta.startsWith('/') ? ruta.slice(1) : 'xl/' + ruta]).getElementsByTagName('c')) {
+      const tipo = c.getAttribute('t'), v = c.getElementsByTagName('v')[0]?.textContent;
+      const x = tipo === 'inlineStr' ? texto(c) : v === undefined || v === null || v === '' ? undefined : tipo === 's' ? comunes[Number(v)] : tipo === 'str' ? v : tipo === 'e' ? undefined : Number(v);
+      if (x !== undefined && x !== '') celdas.set(c.getAttribute('r')!, x);
+    }
+    return { nombre: s.getAttribute('name') ?? '', celdas };
+  });
+}
+
+export interface Historico { filas: Fila[]; ajustes: Partial<Ajustes>; dudas: { id: string; fila: number; texto: string }[] }
+
+export async function importarHistorico(b: Uint8Array): Promise<Historico> {
+  let hojas: Hoja[];
+  try { hojas = leerCeldas(b); } catch { throw new Error('No reconozco este archivo. Elige tu libro de vuelo en Excel (.xlsx).'); }
+  const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const reg = hojas.find((h) => [...h.celdas.values()].some((v) => typeof v === 'string' && v.startsWith('LUGAR DE OPERACI')));
+  const cab = reg && [...reg.celdas].find(([k, v]) => k.startsWith('A') && String(v).startsWith('FECHA'));
+  if (!reg || !cab) throw new Error('No reconozco este archivo: no encuentro la hoja «Registro de vuelos».');
+  const c1 = Number(cab[0].slice(1));
+  const col = (ini: string) => L.find((l) => String(reg.celdas.get(l + c1) ?? '').startsWith(ini)) ?? '';
+  const cAct = col('ACTIVIDAD'), cObs = col('OBSERVACIONES'), noche = String(reg.celdas.get('K' + (c1 + 1)) ?? '') === 'NOCHE';
+  if (!cAct || !cObs) throw new Error('No reconozco este archivo: faltan columnas del libro de vuelo.');
+
+  const portada = hojas.find((h) => h !== reg)?.celdas ?? new Map<string, Valor>();
+  const dato = (ini: string) => { const k = [...portada].find(([k, v]) => k.startsWith('A') && String(v).startsWith(ini))?.[0]; return k ? String(portada.get('B' + k.slice(1)) ?? '').trim() : ''; };
+  const numero = dato('Número de Registro');
+
+  const filas: Fila[] = [], dudas: Historico['dudas'] = [];
+  const fin = Number([...reg.celdas].find(([, v]) => v === 'TOTAL ACUMULADO')?.[0].slice(1) ?? Infinity);
+  const max = Math.min(fin - 1, Math.max(...[...reg.celdas.keys()].map((k) => Number(k.replace(/\D/g, '')))));
+  let anterior = '';
+  for (let r = c1 + 2; r <= max; r++) {
+    const v = (c: string) => reg.celdas.get(c + r);
+    const s = (c: string) => String(v(c) ?? '');
+    if (!['A', 'B', 'C', 'D', 'E', 'F', 'H', 'J', cAct, cObs].some((c) => v(c) !== undefined)) continue;
+    const num = (c: string) => (v(c) === undefined || Number.isNaN(Number(v(c))) ? null : Number(v(c)));
+    const horaDe = (c: string) => { const x = v(c); return typeof x === 'number' ? aHora(x) : /^\d{1,2}:\d\d/.test(s(c)) ? s(c).replace(/^(\d):/, '0$1:').slice(0, 5) : ''; };
+    const fechaDe = () => { const x = v('A'); if (typeof x === 'number') return aIso(x); const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(s('A').trim()); return m ? `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+    const t = [num('G'), num('H'), num('I')];
+    const ater = [num('J'), noche ? num('K') : null];
+    const f: Fila = {
+      id: `h-${r}-${v('A') ?? ''}-${v('C') ?? ''}`, fecha: fechaDe(), lugar: s('B'), salida: horaDe('C'), llegada: horaDe('D'), dronTexto: s('E'), registro: s('F'),
+      segundos: t.every((x) => x === null) ? null : Math.round((t[0] ?? 0) * 3600 + (t[1] ?? 0) * 60 + (t[2] ?? 0)),
+      aterrizajes: ater.every((x) => x === null) ? null : (ater[0] ?? 0) + (ater[1] ?? 0),
+      actividad: s(cAct), observaciones: s(cObs), operador: 'personal', vuelos: [], origen: 'historico',
+    };
+    const marca = /^Operador: .*? \((.+?)\)\. ?/.exec(f.observaciones);
+    if (marca) { f.operador = marca[1] === 'Personal' ? 'personal' : 'servicio'; f.observaciones = f.observaciones.slice(marca[0].length); }
+    filas.push(f);
+    const duda = (texto: string) => dudas.push({ id: f.id, fila: r, texto });
+    const min = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+    const falta = [!f.fecha && 'fecha', !f.lugar && 'lugar', !f.salida && 'salida', !f.llegada && 'llegada', f.segundos === null && 'tiempo', f.aterrizajes === null && 'aterrizajes'].filter(Boolean);
+    const ano = Number(f.fecha.slice(0, 4));
+    if (falta.length) duda(`Fila incompleta: falta ${falta.join(', ')}.`);
+    else if (ano < 2005 || ano > new Date().getFullYear() + 5) duda(`Año imposible: ${ano}.`);
+    else if (min(f.llegada) < min(f.salida)) duda(`Llegada anterior a la salida: de ${f.salida} a ${f.llegada}.`);
+    else if (f.segundos! > (min(f.llegada) - min(f.salida)) * 60 + 120) duda(`Tiempo volado mayor que la franja: ${Math.floor(f.segundos! / 60)} min en ${min(f.llegada) - min(f.salida)}.`);
+    else if (anterior && f.fecha < anterior) duda(`Fecha desordenada: ${fechaCorta(f.fecha)} va después de ${fechaCorta(anterior)}.`);
+    if (f.fecha && ano >= 2005 && ano <= new Date().getFullYear() + 5) anterior = f.fecha;
+  }
+  if (!filas.length) throw new Error('El libro no tiene ninguna salida anotada.');
+  const conTexto = (k: 'actividad' | 'observaciones') => [...filas].reverse().find((f) => f[k])?.[k] ?? '';
+  return { filas, dudas, ajustes: { nombre: dato('Nombre y apellidos'), licencia: dato('Número de identificación'), direccion: dato('Dirección'), numeros: { personal: numero, servicio: '' }, actividad: conTexto('actividad'), observaciones: conTexto('observaciones') } };
+}

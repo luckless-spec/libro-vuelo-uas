@@ -1,5 +1,7 @@
 node_modules/
 dist/
+src/boton.txt
+.superpowers/
 *.xlsx
 !plantilla/plantilla-vacia.xlsx
 .claude/
