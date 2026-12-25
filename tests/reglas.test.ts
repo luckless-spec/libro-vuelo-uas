@@ -50,7 +50,8 @@ describe('proponer', () => {
   });
   it('avisa si el libro ya tiene ese día en el histórico', () => {
     const vieja = { ...proponer(cuatro, [], a()).filas[0], id: 'h', origen: 'historico' as const, vuelos: [] };
-    expect(proponer(cuatro, [vieja], a()).avisos[0].texto).toMatch(/ya hay una salida/i);
+    expect(proponer(cuatro, [vieja], a()).misma).not.toEqual({});
+    expect(proponer(cuatro, [{ ...vieja, salida: '18:00', llegada: '18:30' }], a()).avisos[0].texto).toMatch(/ya hay una salida/i);
   });
   it('avisa si AirData ha cambiado un vuelo guardado, sin tocar el libro', () => {
     const libro = proponer(cuatro, [], a()).filas;
@@ -61,7 +62,7 @@ describe('proponer', () => {
   it('dron desconocido: avisa y no inventa el registro', () => {
     const r = proponer(cuatro, [], ajustesVacios());
     expect(r.filas[0]).toMatchObject({ dronTexto: '', registro: '' });
-    expect(r.avisos[0].texto).toMatch(/Mavic3T/);
+    expect(Object.values(r.desconocidos)[0].modelo).toBe('Mavic3T');
   });
 });
 

@@ -42,7 +42,7 @@ describe('histórico', () => {
     expect(juntarHistorico(libro, { filas: [fila('h')], dudas: [], ajustes: {} })[0].duda).toMatch(/AirData/);
     expect(juntarHistorico([], { filas: [fila('h')], dudas: [], ajustes: {} })[0].duda).toBeUndefined();
     // con el vuelo aún por revisar, el aviso sale en la propuesta porque se calcula sobre el libro actual
-    expect(proponer([v('1', '2030-01-15T09:18', 600)], [fila('h')], a()).avisos.map((x) => x.texto).join()).toMatch(/ya hay una salida/i);
+    expect(proponer([v('1', '2030-01-15T09:18', 600)], [fila('h')], a()).misma).not.toEqual({});
   });
   it('11: fechas y horas de texto imposibles se señalan y no estropean el Excel', async () => {
     const { strFromU8, strToU8, unzipSync, zipSync } = await import('fflate');

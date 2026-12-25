@@ -15,8 +15,8 @@ export function leerFecha(t) {
 }
 
 export function leerDuracion(t) {
-  const m = /^\s*(?:(\d+)h )?(\d+)m (\d+)s\s*$/.exec(t);
-  if (!m) throw new Error('no encuentro el tiempo en aire');
+  const m = /^\s*(?:(\d+)h\s*)?(\d+)m\s*(\d+)s\s*$/.exec(t);
+  if (!m) throw Object.assign(new Error('AirData no muestra su tiempo de vuelo'), { sinTiempo: true });
   return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
 
@@ -31,7 +31,7 @@ export function leerFicha(doc) {
   const p = doc.querySelector('[class*="stats-left"]');
   if (!p) throw new Error('no se ha abierto la ficha');
   const textos = [...p.querySelectorAll('.infoboxvalue')].map((e) => e.textContent.trim());
-  const segundos = leerDuracion(textos.find((t) => /^(\d+h )?\d+m \d+s$/.test(t)) ?? '');
+  const segundos = leerDuracion(textos.find((t) => /^(\d+h\s*)?\d+m\s*\d+s$/.test(t)) ?? '');
   const cabecera = p.querySelector('.infoborder')?.textContent ?? '';
   const enlaces = [...p.querySelectorAll('a[href*="drone="]')];
   const modelo = textos.find((t) => /^[^/\n]+\/[^/\n]+$/.test(t))?.split('/')[0].trim() ?? '';

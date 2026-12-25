@@ -1,4 +1,5 @@
-import type { Ajustes, Fila, Lote, Operador, Vuelo } from './tipos';
+import { nombreDron } from './horas';
+import type { Ajustes, DronVuelo, Fila, Lote, Operador, Vuelo } from './tipos';
 
 export function leerCarpeta(nombre: string | null): { lugar: string; operador: Operador | null } {
   if (nombre === null || !nombre.trim()) return { lugar: '', operador: null };
@@ -50,7 +51,25 @@ function completar(previa: Fila, vs: Vuelo[]): { fila: Fila; aMano: boolean } {
   return { fila, aMano: (['fecha', 'salida', 'llegada', 'segundos', 'aterrizajes'] as const).some(tocado) };
 }
 
-export interface Propuesta { filas: Fila[]; repetidos: number; avisos: { filaId: string; texto: string }[]; cambios: string[] }
+export interface Propuesta { filas: Fila[]; repetidos: number; avisos: { filaId: string; texto: string }[]; cambios: string[];
+  /** Propuesta -> salida del libro cargado que parece la misma */
+  misma: Record<string, Fila>;
+  /** Propuesta -> dron de AirData que aún no se sabe cuál es */
+  desconocidos: Record<string, DronVuelo> }
+
+/** Salida del libro sin vuelos enlazados que coincide en día y horas */
+function buscarMisma(vs: Vuelo[], libro: Fila[]): Fila | undefined {
+  const c = calcular(vs), fin = (f: Pick<Fila, 'salida' | 'llegada'>) => minutos(f.llegada) + (minutos(f.llegada) < minutos(f.salida) ? 1440 : 0);
+  return libro.filter((x) => x.vuelos.length === 0 && x.fecha === c.fecha && x.salida && x.llegada && minutos(x.salida) <= fin(c) && minutos(c.salida) <= fin(x))
+    .sort((x, y) => Math.abs(minutos(x.salida) - minutos(c.salida)) - Math.abs(minutos(y.salida) - minutos(c.salida)))[0];
+}
+/** Une los vuelos de AirData a una salida ya anotada, sin duplicarla */
+export const enlazar = (libro: Fila[], id: string, p: Fila, corregir: boolean): Fila[] => ordenar(libro.map((f) => {
+  if (f.id !== id) return f;
+  if (!corregir) return { ...f, vuelos: p.vuelos };
+  const { duda: _, ...resto } = f;
+  return { ...resto, ...calcular(p.vuelos) };
+}))
 
 export function proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes, ignorados: string[] = []): Propuesta {
   const guardados = new Map(libro.flatMap((f) => f.vuelos.map((v) => [v.id, v] as const)));
@@ -70,6 +89,15 @@ export function proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes, ignorados: 
   const grupos = new Map<string, Vuelo[]>();
   for (const v of nuevos.values()) grupos.set(clave(v), [...(grupos.get(clave(v)) ?? []), v]);
 
+  // AirData da el apodo del dron: se deduce cuál es por las salidas que ya estaban anotadas
+  const deducidos = new Map<string, Fila | null>();
+  for (const vs of grupos.values()) {
+    const m = buscarMisma(vs, libro), id = vs[0].dron.id, antes = deducidos.get(id);
+    if (!m?.dronTexto.trim()) continue;
+    deducidos.set(id, antes === undefined || (antes && antes.dronTexto === m.dronTexto && antes.registro === m.registro) ? antes ?? m : null);
+  }
+
+  const misma: Propuesta['misma'] = {}, desconocidos: Propuesta['desconocidos'] = {};
   const avisos: Propuesta['avisos'] = [];
   const filas = [...grupos].map(([k, vs]) => {
     const previa = libro.find((f) => f.vuelos.length > 0 && clave(f.vuelos[0]) === k);
@@ -79,20 +107,24 @@ export function proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes, ignorados: 
       return fila;
     }
     const { lugar, operador } = leerCarpeta(vs[0].carpeta);
-    const d = a.drones.find((x) => x.id === vs[0].dron.id);
+    const dv = vs[0].dron, sabido = a.drones.find((x) => x.id === dv.id), pista = sabido ? null : deducidos.get(dv.id);
+    const d = sabido ?? (pista ? { texto: pista.dronTexto, registro: pista.registro } : undefined);
+    const igual = buscarMisma(vs, libro);
     const f: Fila = {
       id: 'a-' + [...vs].sort((x, y) => x.salida.localeCompare(y.salida))[0].id, ...calcular(vs), lugar, operador,
       dronTexto: d?.texto ?? '', registro: d?.registro ?? '', actividad: a.actividad, ...(a.categoria && { categoria: a.categoria }), observaciones: a.observaciones, origen: 'airdata',
     };
-    if (!d) avisos.push({ filaId: f.id, texto: `Es la primera vez que aparece el dron ${[vs[0].dron.modelo, vs[0].dron.nombre && `«${vs[0].dron.nombre}»`].filter(Boolean).join(' ')}. Indica cómo se escribe en el libro y lo recordaré.` });
-    else if (!d.registro) avisos.push({ filaId: f.id, texto: 'Este dron no tiene anotado su registro o número de serie.' });
+    if (igual) misma[f.id] = igual;
+    if (!d) desconocidos[f.id] = dv;
+    else if (pista && !igual) avisos.push({ filaId: f.id, texto: `En AirData este dron se llama «${dv.nombre || dv.modelo}». Creo que es tu ${nombreDron(pista.dronTexto)}, por la salida del ${fechaCorta(pista.fecha)}. Si no lo es, cámbialo abajo.` });
+    if (d && !d.registro) avisos.push({ filaId: f.id, texto: 'Este dron no tiene anotado su registro o número de serie.' });
     if (lugar && libro.some((x) => x.vuelos.length > 0 && x.fecha === f.fecha && (x.lugar === lugar || leerCarpeta(x.vuelos[0].carpeta).lugar === lugar)))
       avisos.push({ filaId: f.id, texto: 'En el libro ya hay una salida de ese día en este lugar, con otra carpeta u otro dron. Comprueba que no sea la misma.' });
-    if (libro.some((x) => x.vuelos.length === 0 && x.fecha === f.fecha))
+    if (!igual && libro.some((x) => x.vuelos.length === 0 && x.fecha === f.fecha))
       avisos.push({ filaId: f.id, texto: 'En el libro ya hay una salida de ese día. Si es la misma, toca «No anotar».' });
     return f;
   });
-  return { filas: ordenar(filas), repetidos, avisos, cambios };
+  return { filas: ordenar(filas), repetidos, avisos, cambios, misma, desconocidos };
 }
 
 export function puedeGuardar(f: Fila): string[] {

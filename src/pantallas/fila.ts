@@ -1,6 +1,7 @@
 import { app } from '../app';
-import { aplicar, duracion, fechaCorta, hms, puedeGuardar } from '../reglas';
-import type { Dron, Fila } from '../tipos';
+import { nombreDron } from '../horas';
+import { aplicar, duracion, enlazar, fechaCorta, hms, puedeGuardar } from '../reglas';
+import type { Datos, Dron, Fila } from '../tipos';
 import { avisar, boton, campo, h, hoy, opciones } from '../ui';
 import { selectorActividad } from './actividad';
 import { franja } from './libro';
@@ -68,7 +69,8 @@ function formulario(inicial: Fila, clave: string) {
     app.cambiar((d) => { d.borradores[clave] = { base, fila }; }).catch(() => {});
   };
   const cerrar = () => { tocado = false; };
-  return { nodo, leer, cerrar };
+  const ponerDron = (x: Pick<Dron, 'texto' | 'registro'>) => { dron.value = x.texto; registro.value = x.registro; tocado = true; };
+  return { nodo, leer, cerrar, ponerDron };
 }
 function comprobar(f: Fila): Fila {
   const falta = puedeGuardar(f);
@@ -78,37 +80,51 @@ function comprobar(f: Fila): Fila {
 }
 
 export function revisar(): HTMLElement {
-  const { filas, avisos } = app.propuestas(), [fila] = filas, n = filas.length;
+  const { filas, avisos, misma, desconocidos } = app.propuestas(), [fila] = filas, n = filas.length;
   if (!fila) return h('main', {}, h('h1', {}, 'Nada por revisar'), boton('Volver al libro', () => app.ir('libro'), 'principal'));
   const enLibro = new Set(app.datos.filas.flatMap((x) => x.vuelos.map((v) => v.id)));
   const nuevos = fila.vuelos.filter((v) => !enLibro.has(v.id)), ids = new Set(nuevos.map((v) => v.id));
   const form = formulario(fila, fila.id), carpeta = nuevos[0]?.carpeta;
   const seguir = () => app.ir(app.propuestas().filas.length ? 'revisar' : 'libro');
+  const aprender = (d: Datos, texto: string, serie: string) => {
+    const dv = fila.vuelos[0]?.dron, conocido = d.ajustes.drones.find((x) => x.id === dv?.id);
+    if (conocido) conocido.registro ||= serie;
+    else if (dv && texto) d.ajustes.drones.push({ id: dv.id, modelo: dv.nombre || dv.modelo, texto, registro: serie });
+  };
+  const quitar = (d: Datos) => { d.pendientes = d.pendientes.filter((v) => !ids.has(v.id)); delete d.borradores[fila.id]; };
+
+  const dx = desconocidos[fila.id], conocidos = dronesConocidos();
+  const elegir = dx && h('select', { 'aria-label': 'Qué dron es' }, h('option', { value: '' }, 'Elige el dron…'), conocidos.map((x, i) => h('option', { value: String(i) }, `${nombreDron(x.texto)} (${x.registro || 'sin registro'})`)));
+  elegir?.addEventListener('change', () => { const x = conocidos[Number(elegir.value)]; if (elegir.value && x) form.ponerDron(x); });
+  const preguntaDron = elegir && h('div', { clase: 'nota' }, h('p', {}, `AirData llama a este dron «${dx.nombre || dx.modelo}». ¿Cuál es? Solo te lo preguntaré esta vez.`),
+    conocidos.length > 0 && elegir, h('p', {}, conocidos.length ? 'Si es nuevo, escríbelo más abajo.' : 'Escribe su modelo y su registro más abajo.'));
+
+  const ya = misma[fila.id], datos = (f: Fila) => `${f.salida} a ${f.llegada}, ${duracion(f.segundos)}, ${f.aterrizajes ?? 0} ${f.aterrizajes === 1 ? 'aterrizaje' : 'aterrizajes'}`;
+  const unir = (corregir: boolean) => async () => {
+    await app.cambiar((d) => { d.filas = enlazar(d.filas, ya.id, fila, corregir); aprender(d, ya.dronTexto, ya.registro); quitar(d); });
+    form.cerrar(); seguir(); avisar(corregir ? 'Corregida en el libro' : 'Enlazada, sin duplicar');
+  };
+  const preguntaMisma = ya && h('div', { clase: 'nota' }, h('p', {}, h('strong', {}, 'Esta salida parece que ya está en tu libro.')),
+    h('p', {}, `Libro: ${ya.lugar || 'sin lugar'}, ${datos(ya)}, ${nombreDron(ya.dronTexto) || 'sin dron'}.`), h('p', {}, `AirData: ${datos(fila)}.`),
+    boton('Es la misma, dejar el libro como está', unir(false), 'principal'), datos(ya) !== datos(fila) && boton('Es la misma, corregir horas y tiempo', unir(true)), h('p', {}, 'Si es otra salida, revísala y guárdala abajo.'));
+
   return h('main', {}, h('h1', {}, 'Revisar salida'),
     h('p', { clase: 'cuenta' }, n === 1 ? 'Es la última.' : `Quedan ${n}.`),
     h('div', { clase: 'ficha' }, h('p', {}, h('strong', {}, fechaCorta(fila.fecha)), ` ${carpeta ?? 'Sin carpeta en AirData'}`), franja(fila),
       h('p', {}, `${fila.vuelos.length === 1 ? '1 vuelo' : `${fila.vuelos.length} vuelos`}, ${duracion(fila.segundos)} en el aire`)),
-    avisos.filter((a) => a.filaId === fila.id).map((a) => h('p', { clase: 'nota' }, a.texto)), form.nodo,
+    avisos.filter((a) => a.filaId === fila.id).map((a) => h('p', { clase: 'nota' }, a.texto)), preguntaMisma, preguntaDron, form.nodo,
     boton('Guardar en el libro', async () => {
-      const f = comprobar(form.leer()), dv = fila.vuelos[0]?.dron;
+      const f = comprobar(form.leer());
       await app.cambiar((d) => {
         d.filas = aplicar(d.filas, f);
-        d.pendientes = d.pendientes.filter((v) => !ids.has(v.id));
-        delete d.borradores[fila.id];
-        const conocido = d.ajustes.drones.find((x) => x.id === dv?.id);
-        if (conocido) conocido.registro ||= f.registro;
-        else if (dv) {
-          d.ajustes.drones.push({ id: dv.id, modelo: dv.modelo || dv.nombre, texto: f.dronTexto, registro: f.registro });
-        }
+        aprender(d, f.dronTexto, f.registro); quitar(d);
       });
       form.cerrar(); seguir(); avisar('Guardada en el libro');
     }, 'principal'),
     boton('No anotar', async () => {
       if (!confirm('Estos vuelos no se anotarán ni volverán a aparecer. ¿Continuar?')) return;
       await app.cambiar((d) => {
-        d.ignorados.push(...ids);
-        d.pendientes = d.pendientes.filter((v) => !ids.has(v.id));
-        delete d.borradores[fila.id];
+        d.ignorados.push(...ids); quitar(d);
       });
       form.cerrar(); seguir();
     }), boton('Dejarlo para luego', () => app.ir('libro')));

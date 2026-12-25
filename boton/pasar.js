@@ -101,7 +101,7 @@ async function principal() {
     const estado = pon('div', ''); let parar = false;
     pon('div', 'No cambies de pestaña hasta que termine.');
     boton('Parar', false, () => { parar = true; });
-    const bien = [], fallos = [], avisos = [];
+    const bien = [], malos = [], avisos = [];
     for (const [i, v] of elegidos.entries()) {
       if (parar) break;
       estado.textContent = `Leyendo ${i + 1} de ${elegidos.length}…`;
@@ -109,10 +109,15 @@ async function principal() {
         bien.push(await leerVuelo(v));
         if (v.sinNombre) avisos.push(`${v.salida ? bonita(v.salida) : v.titulo}: copiado sin carpeta, porque no encuentro su nombre`);
       }
-      catch (e) { fallos.push(`${v.salida ? bonita(v.salida) : v.titulo}: ${e.name === 'AbortError' ? 'AirData no responde' : e.message}`); }
+      catch (e) { malos.push({ f: fecha(v), sinTiempo: e.sinTiempo, texto: `${v.salida ? bonita(v.salida) : v.titulo}: ${e.name === 'AbortError' ? 'AirData no responde' : e.message}` }); }
       await espera(300);
     }
     limpiar();
+    // El plan gratuito archiva los vuelos más antiguos: están en la lista, pero sin datos. No son un fallo de lectura.
+    const primero = bien.map((v) => v.salida.slice(0, 10)).sort()[0];
+    const archivados = malos.filter((m) => primero && m.sinTiempo && m.f < primero), dias = archivados.map((m) => m.f).sort();
+    const fallos = malos.filter((m) => !archivados.includes(m)).map((m) => m.texto);
+    if (archivados.length) avisos.push(`${archivados.length === 1 ? 'Hay 1 vuelo antiguo' : `Hay ${archivados.length} vuelos antiguos`}, del ${bonita(dias[0])} al ${bonita(dias.at(-1))}, sin tiempo de vuelo en AirData. Seguramente están archivados`);
     if (!bien.length) pon('div', parar ? 'Parado. No se ha leído ningún vuelo.' : 'No he podido leer ningún vuelo. No se ha copiado nada. Recarga la página de AirData e inténtalo otra vez.').dataset.fin = '1';
     else {
       pon('div', `${bien.length} ${bien.length === 1 ? 'vuelo leído' : 'vuelos leídos'}${parar ? ' antes de parar' : ''}.`).dataset.fin = '1';

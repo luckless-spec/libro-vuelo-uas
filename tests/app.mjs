@@ -117,6 +117,17 @@ await salir(p, 61000); await p.getByLabel('Código de acceso').fill('123456'); a
 await p.getByText('He recuperado').waitFor(); assert.equal(await p.getByLabel('Observaciones', { exact: true }).inputValue(), 'A medias');
 await boton(p, 'Guardar en el libro').click(); await p.getByText('en 2 salidas').waitFor(); assert.match(await p.locator('main').innerText(), /Cerro Corregido[\s\S]*2 aterrizajes/);
 
+// Un vuelo que ya estaba en el Excel cargado se enlaza en vez de duplicarse
+const p4 = await telefono(); await estrenar(p4);
+await boton(p4, 'Añadir').click(); await p4.locator('.opciones label', { hasText: 'Personal' }).click();
+for (const [k, x] of [['Lugar', 'Orilla'], ['Fecha', '2030-03-02'], ['Salida', '10:00'], ['Llegada', '10:20'], ['Minutos', '18'], ['Aterrizajes', '1'], ['Dron (categoría, marca, modelo)', 'Multirrotor, DJI, Mini 5 Pro'], ['Registro o número de serie', 'S5']]) await p4.getByLabel(k, { exact: true }).fill(x);
+await boton(p4, 'Guardar en el libro').click(); await p4.getByText('en 1 salida').waitFor();
+await copiar(p4, lote([{ ...v(8, '20300302 - Orilla', '2030-03-02T10:01', 1000), dron: { id: 'z', nombre: 'APODO', modelo: '' } }, { ...v(9, '20300309 - Monte', '2030-03-09T10:01', 1000), dron: { id: 'y', nombre: 'OTRO', modelo: '' } }]));
+await boton(p4, 'Pegar vuelos').click(); await p4.getByText('ya está en tu libro').waitFor(); await foto(p4, '10-misma');
+await boton(p4, 'Es la misma, dejar el libro como está').click(); await p4.getByText('AirData llama a este dron «OTRO»').waitFor(); await foto(p4, '11-apodo');
+await p4.getByLabel('Qué dron es').selectOption({ index: 1 }); assert.equal(await p4.getByLabel('Registro o número de serie').inputValue(), 'S5');
+await boton(p4, 'Guardar en el libro').click(); await p4.getByText('en 2 salidas').waitFor(); await p4.context().close();
+
 // Horas por dron y por categoría
 assert.match(await p.locator('.renglon').first().innerText(), /Marca Modelo/, 'cada salida enseña su dron');
 await boton(p, 'Horas').click(); await foto(p, '9-horas');

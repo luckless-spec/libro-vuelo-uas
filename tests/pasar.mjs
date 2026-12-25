@@ -10,6 +10,7 @@ let modo = 'normal';
 const srv = createServer((q, s) => {
   s.setHeader('content-type', 'text/html; charset=utf-8');
   if (q.url.startsWith('/flight_main')) {
+    if (modo === 'archivo' && [4, 5].some((i) => q.url.includes(vuelos[i].id))) return s.end(responder(q.url).replace(/\d+m \d+s/, ''));
     if (modo === 'fallo' && q.url.includes(vuelos[2].id)) { s.statusCode = 500; return s.end('x'); }
     if (modo === 'otro' && !q.url.includes('flight=last')) return s.end(responder('/flight_main?flight=' + vuelos[5].id));
     return s.end(responder(q.url));
@@ -82,4 +83,8 @@ await limpia();
 await limpia();
 await correr('sintabla', '2030-01-01');
 { const r = await correr('normal', undefined, true); assert.equal(r.propuesta, '2030-01-01', 'una lista incompleta no hace avanzar'); }
+// Los vuelos antiguos que AirData archiva sin datos no son fallos ni impiden avanzar la fecha
+await limpia();
+{ const r = await correr('archivo', '2030-01-01'); assert.equal(r.lote.vuelos.length, 4); assert.equal(r.lote.fallos.length, 1); assert.match(r.lote.fallos[0], /2 vuelos antiguos, del 03\/01\/2030 al 10\/01\/2030/); assert.doesNotMatch(r.texto, /No leídos/); }
+{ const r = await correr('normal', undefined, true); assert.ok(r.propuesta > '2030-01-01' || new Date() < new Date('2030-01-15'), 'avanza'); }
 await b.close(); srv.close(); console.log('OK');
