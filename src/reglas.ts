@@ -34,6 +34,22 @@ export function calcular(vuelos: Vuelo[]): Pick<Fila, 'fecha' | 'salida' | 'lleg
   };
 }
 
+/** Añade vuelos a una salida guardada. Lo corregido a mano se conserva y se le suma lo nuevo. */
+function completar(previa: Fila, vs: Vuelo[]): { fila: Fila; aMano: boolean } {
+  const antes = calcular(previa.vuelos), todo = calcular([...previa.vuelos, ...vs]), extra = calcular(vs);
+  const fila: Fila = { ...previa, ...todo };
+  const tocado = (k: 'fecha' | 'salida' | 'llegada' | 'segundos' | 'aterrizajes') => previa[k] !== antes[k] && previa[k] !== null && previa[k] !== '';
+  if (tocado('fecha')) fila.fecha = previa.fecha;
+  if (tocado('segundos')) fila.segundos = previa.segundos! + extra.segundos!;
+  if (tocado('aterrizajes')) fila.aterrizajes = previa.aterrizajes! + vs.length;
+  if (tocado('salida')) fila.salida = previa.salida < extra.salida ? previa.salida : extra.salida;
+  if (tocado('llegada')) {
+    const fin = (h: string) => minutos(h) + (minutos(h) < minutos(fila.salida) ? 1440 : 0);
+    fila.llegada = fin(previa.llegada) > fin(extra.llegada) ? previa.llegada : extra.llegada;
+  }
+  return { fila, aMano: (['fecha', 'salida', 'llegada', 'segundos', 'aterrizajes'] as const).some(tocado) };
+}
+
 export interface Propuesta { filas: Fila[]; repetidos: number; avisos: { filaId: string; texto: string }[]; cambios: string[] }
 
 export function proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes, ignorados: string[] = []): Propuesta {
@@ -58,8 +74,9 @@ export function proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes, ignorados: 
   const filas = [...grupos].map(([k, vs]) => {
     const previa = libro.find((f) => f.vuelos.length > 0 && clave(f.vuelos[0]) === k);
     if (previa) {
-      avisos.push({ filaId: previa.id, texto: `Hay ${vs.length === 1 ? '1 vuelo más' : vs.length + ' vuelos más'} de una salida ya guardada. Al guardar se actualizan horas, tiempo y aterrizajes.` });
-      return { ...previa, ...calcular([...previa.vuelos, ...vs]) };
+      const { fila, aMano } = completar(previa, vs);
+      avisos.push({ filaId: previa.id, texto: `Hay ${vs.length === 1 ? '1 vuelo más' : vs.length + ' vuelos más'} de una salida ya guardada. Al guardar se actualizan horas, tiempo y aterrizajes.${aMano ? ` Habías corregido esa salida a mano (${fechaCorta(previa.fecha)}, ${previa.salida} a ${previa.llegada}, ${duracion(previa.segundos)}, ${previa.aterrizajes} aterrizajes): se conserva y se le suma lo nuevo. Compruébalo.` : ''}` });
+      return fila;
     }
     const { lugar, operador } = leerCarpeta(vs[0].carpeta);
     const d = a.drones.find((x) => x.id === vs[0].dron.id);
@@ -68,6 +85,9 @@ export function proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes, ignorados: 
       dronTexto: d?.texto ?? '', registro: d?.registro ?? '', actividad: a.actividad, observaciones: a.observaciones, origen: 'airdata',
     };
     if (!d) avisos.push({ filaId: f.id, texto: `Es la primera vez que aparece el dron ${[vs[0].dron.modelo, vs[0].dron.nombre && `«${vs[0].dron.nombre}»`].filter(Boolean).join(' ')}. Indica cómo se escribe en el libro y lo recordaré.` });
+    else if (!d.registro) avisos.push({ filaId: f.id, texto: 'Este dron no tiene anotado su registro o número de serie.' });
+    if (lugar && libro.some((x) => x.vuelos.length > 0 && x.fecha === f.fecha && (x.lugar === lugar || leerCarpeta(x.vuelos[0].carpeta).lugar === lugar)))
+      avisos.push({ filaId: f.id, texto: 'En el libro ya hay una salida de ese día en este lugar, con otra carpeta u otro dron. Comprueba que no sea la misma.' });
     if (libro.some((x) => x.vuelos.length === 0 && x.fecha === f.fecha))
       avisos.push({ filaId: f.id, texto: 'En el libro ya hay una salida de ese día. Si es la misma, toca «No anotar».' });
     return f;

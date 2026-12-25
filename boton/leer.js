@@ -36,6 +36,7 @@ export function leerFicha(doc) {
   const enlaces = [...p.querySelectorAll('a[href*="drone="]')];
   const modelo = textos.find((t) => /^[^/\n]+\/[^/\n]+$/.test(t))?.split('/')[0].trim() ?? '';
   const id = /drone=([^&#]+)/.exec(enlaces[0]?.getAttribute('href') ?? '')?.[1] ?? '';
+  if (!id && !modelo) throw new Error('no encuentro el dron');
   return {
     segundos,
     hora: a24(cabecera.replace(/\([+-].*\)/, '')),
@@ -67,6 +68,6 @@ export function leerFilas(filas, grupos) {
     const titulo = c.find((x) => leerFecha(x)) ?? c[2] ?? '';
     const epoch = Number(c.find((x) => /^\d{10}$/.test(x))) || null;
     const grupo = c.find((x) => grupos.has(x)) ?? (/^\d{3,9}$/.test(c[11] ?? '') && c[11] !== '0' ? c[11] : null);
-    return [{ id, titulo, salida: leerFecha(titulo), epoch, carpeta: grupo ? grupos.get(grupo) ?? null : null }];
+    return [{ id, titulo, salida: leerFecha(titulo), epoch, carpeta: grupo ? grupos.get(grupo) ?? null : null, sinNombre: !!grupo && !grupos.has(grupo) }];
   });
 }

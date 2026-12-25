@@ -3,7 +3,7 @@ import '@fontsource/barlow-semi-condensed/latin-600.css';
 import './estilo.css';
 import { app, type Pantalla } from './app';
 import { acceso } from './pantallas/acceso';
-import { ajustes, bloquear, operadores } from './pantallas/ajustes';
+import { ajustes, operadores } from './pantallas/ajustes';
 import { excel } from './pantallas/excel';
 import { editar, revisar } from './pantallas/fila';
 import { libro, pantallaPegar } from './pantallas/libro';
@@ -27,7 +27,7 @@ app.pintar();
 let desde = 0;
 document.addEventListener('visibilitychange', () => {
   document.body.classList.toggle('tapado', document.hidden);
-  if (document.hidden) desde = Date.now();
-  else if (app.pantalla !== 'acceso' && Date.now() - desde > 60_000) bloquear();
+  if (document.hidden) { desde = Date.now(); app.volcar?.(); }
+  else if (Date.now() - desde > 60_000) app.bloquear();
 });
 if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

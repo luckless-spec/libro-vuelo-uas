@@ -1,16 +1,16 @@
 import { Almacen } from '../almacen';
 import { app } from '../app';
 import textoBoton from '../boton.txt?raw';
-import { importarHistorico } from '../excel';
+import { importarHistorico, juntarHistorico } from '../excel';
 import { duracion, fechaCorta, ordenar } from '../reglas';
+import type { Fila } from '../tipos';
 import { avisar, boton, campo, elegirArchivo, entregar, h, hoy } from '../ui';
 
 export async function cargarExcel(b: Uint8Array): Promise<void> {
-  const r = await importarHistorico(b), igual = (f: { fecha: string; salida: string; registro: string }) => `${f.fecha}|${f.salida}|${f.registro.trim()}`;
-  const ids = new Set(app.datos.filas.map((f) => f.id)), claves = new Set(app.datos.filas.map(igual));
-  const nuevas = r.filas.filter((f) => !ids.has(f.id) && !(f.fecha && f.salida && claves.has(igual(f))));
-  for (const d of r.dudas) { const f = nuevas.find((x) => x.id === d.id); if (f) f.duda = d.texto; }
+  const r = await importarHistorico(b);
+  let nuevas: Fila[] = [];
   await app.cambiar((d) => {
+    nuevas = juntarHistorico(d.filas, r);
     d.filas = ordenar([...d.filas, ...nuevas]);
     const a = d.ajustes, n = r.ajustes;
     a.nombre ||= n.nombre ?? ''; a.licencia ||= n.licencia ?? ''; a.direccion ||= n.direccion ?? ''; a.numeros.personal ||= n.numeros?.personal ?? ''; a.actividad ||= n.actividad ?? ''; a.observaciones ||= n.observaciones ?? '';
@@ -55,7 +55,8 @@ export function ajustes(): HTMLElement {
     drones.length > 0 && boton('Guardar drones', async () => { await app.cambiar((d) => { d.ajustes.drones = drones.map(({ x, t, r }) => ({ ...x, texto: t.value.trim(), registro: r.value.trim() })); }); app.seccion = 'drones'; guardado(); }, 'principal'));
 
   seccion('boton', 'Botón de AirData', h('ol', {}, h('li', {}, 'Toca «Copiar el botón».'), h('li', {}, 'En Safari, añade cualquier página a Favoritos con el nombre «Pasar al libro».'), h('li', {}, 'En tus favoritos, mantenlo pulsado, elige Editar, borra la dirección y pega.'), h('li', {}, 'Para usarlo: abre tu lista de vuelos en AirData y toca el favorito en esa misma pestaña.')),
-    boton('Copiar el botón', async (b) => { await navigator.clipboard.writeText(textoBoton); b.textContent = 'Copiado'; }, 'principal'));
+    boton('Copiar el botón', async (b) => { await navigator.clipboard.writeText(textoBoton); b.textContent = 'Copiado'; }, 'principal'),
+    app.datos.ignorados.length > 0 && boton('Recuperar los vuelos no anotados', async () => { await app.cambiar((d) => { d.ignorados = []; }); app.pintar(); avisar('Vuelve a pasarlos desde AirData y aparecerán para revisar.'); }));
 
   const c1 = h('input', { type: 'password', autocomplete: 'new-password' }), c2 = h('input', { type: 'password', autocomplete: 'new-password' }), lista = h('div');
   seccion('copia', 'Copia de seguridad', h('p', {}, app.datos.ultimaCopia ? `Última copia: ${fechaCorta(app.datos.ultimaCopia)}.` : 'Aún no has hecho ninguna.'), h('p', {}, 'Es un archivo cifrado. Guárdalo en Archivos o en iCloud y recuerda su contraseña: sin ella no se puede abrir.'), campo('Contraseña de la copia (mínimo 8 caracteres)', c1), campo('Repite la contraseña', c2),
@@ -68,18 +69,14 @@ export function ajustes(): HTMLElement {
     }, 'principal'), lista);
 
   seccion('historico', 'Cargar un libro en Excel', h('p', {}, 'Lee tu libro de vuelo actual y añade sus salidas. No cambia ningún dato: te señala las filas que parecen tener un error.'),
-    boton('Elegir archivo Excel', async () => { const f = await elegirArchivo('.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); if (f) await cargarExcel(new Uint8Array(await f.arrayBuffer())); }, 'principal'));
+    boton('Elegir archivo Excel', async () => { const f = await elegirArchivo('.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); if (f) await cargarExcel(new Uint8Array(await f.arrayBuffer())); }, 'principal'),
+    app.datos.filas.some((f) => f.origen === 'historico') && boton('Elegir cuáles fueron del Servicio', () => app.ir('operadores')));
 
   const n1 = h('input', { type: 'password', autocomplete: 'new-password' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
   seccion('codigo', 'Cambiar el código de acceso', campo('Código nuevo', n1), campo('Repite el código', n2), boton('Cambiar código', async () => {
     if (n1.value !== n2.value) throw new Error('Los dos códigos no coinciden.');
-    await app.almacen.cambiarCodigo(n1.value, app.datos); app.seccion = ''; guardado();
+    await app.cambiarCodigo(n1.value); app.seccion = ''; guardado();
   }, 'principal'));
-  m.append(boton('Bloquear ahora', () => bloquear()));
+  m.append(boton('Bloquear ahora', () => app.bloquear()));
   return m;
-}
-export function bloquear(): void {
-  app.almacen.bloquear();
-  app.datos = { ...app.datos, filas: [], pendientes: [], ignorados: [] };
-  app.ir('acceso');
 }

@@ -12,11 +12,17 @@ const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g
 const xml = (b: Uint8Array) => new DOMParser().parseFromString(strFromU8(b), 'application/xml');
 const serie = (iso: string) => Date.parse(iso + 'T00:00:00Z') / 86400000 + 25569;
 const aIso = (n: number) => new Date(Math.round((Math.floor(n) - 25569) * 86400000)).toISOString().slice(0, 10);
+/** 'YYYY-MM-DD' si es un día que existe; si no, '' */
+const diaReal = (iso: string) => { const t = Date.parse(iso + 'T00:00:00Z'); return /^\d{4}-\d\d-\d\d$/.test(iso) && !Number.isNaN(t) && new Date(t).toISOString().startsWith(iso) ? iso : ''; };
 const fraccion = (h: string) => (Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5))) / 1440;
 const aHora = (n: number) => { const m = Math.round((n % 1) * 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 
 export function filtrar(filas: Fila[], f: Filtro): Fila[] {
-  return ordenar(filas).filter((x) => (f.operador === 'todo' || x.operador === f.operador) && (!f.desde || x.fecha >= f.desde) && (!f.hasta || x.fecha <= f.hasta));
+  let dia = ''; // una fila sin fecha acompaña a la anterior
+  return ordenar(filas).filter((x) => {
+    dia = x.fecha || dia;
+    return (f.operador === 'todo' || x.operador === f.operador) && (!f.desde || dia >= f.desde) && (!f.hasta || dia <= f.hasta);
+  });
 }
 
 export async function exportar(plantilla: Uint8Array, todas: Fila[], a: Ajustes, filtro: Filtro): Promise<Uint8Array> {
@@ -53,7 +59,7 @@ export async function exportar(plantilla: Uint8Array, todas: Fila[], a: Ajustes,
     suma.a += f?.aterrizajes ?? 0;
     const marca = f && filtro.operador === 'todo' && f.operador ? `Operador: ${a.numeros[f.operador] || 'sin número'} (${f.operador === 'personal' ? 'Personal' : a.nombreServicio || 'Servicio'}). ` : '';
     cuerpo += rellenar(modelo.get(i === 0 ? 5 : i === total - 1 ? 7 : 6)!, r, f ? {
-      A: f.fecha ? serie(f.fecha) : null, B: f.lugar, C: f.salida ? fraccion(f.salida) : null, D: f.llegada ? fraccion(f.llegada) : null,
+      A: diaReal(f.fecha) ? serie(f.fecha) : null, B: f.lugar, C: f.salida ? fraccion(f.salida) : null, D: f.llegada ? fraccion(f.llegada) : null,
       E: f.dronTexto, F: f.registro, G: t?.h, H: t?.m, I: t?.s, J: f.aterrizajes, K: f.actividad, L: t?.h, M: t?.m, N: t?.s, U: marca + f.observaciones,
     } : {});
   }
@@ -118,36 +124,54 @@ export async function importarHistorico(b: Uint8Array): Promise<Historico> {
   const fin = Number([...reg.celdas].find(([, v]) => v === 'TOTAL ACUMULADO')?.[0].slice(1) ?? Infinity);
   const max = Math.min(fin - 1, Math.max(...[...reg.celdas.keys()].map((k) => Number(k.replace(/\D/g, '')))));
   let anterior = '';
+  const vistas = new Map<string, number>();
   for (let r = c1 + 2; r <= max; r++) {
     const v = (c: string) => reg.celdas.get(c + r);
     const s = (c: string) => String(v(c) ?? '');
     if (!['A', 'B', 'C', 'D', 'E', 'F', 'H', 'J', cAct, cObs].some((c) => v(c) !== undefined)) continue;
     const num = (c: string) => (v(c) === undefined || Number.isNaN(Number(v(c))) ? null : Number(v(c)));
-    const horaDe = (c: string) => { const x = v(c); return typeof x === 'number' ? aHora(x) : /^\d{1,2}:\d\d/.test(s(c)) ? s(c).replace(/^(\d):/, '0$1:').slice(0, 5) : ''; };
-    const fechaDe = () => { const x = v('A'); if (typeof x === 'number') return aIso(x); const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(s('A').trim()); return m ? `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+    const horaDe = (c: string) => { const x = v(c); if (typeof x === 'number') return x >= 0 && x < 2958466 ? aHora(x) : ''; const m = /^(\d{1,2}):(\d\d)(?::\d\d)?\s*(?:([ap])\.?\s?m\.?)?$/i.exec(s(c).trim()); if (!m || Number(m[1]) > (m[3] ? 12 : 23) || Number(m[2]) > 59) return ''; const h = m[3] ? (Number(m[1]) % 12) + (/p/i.test(m[3]) ? 12 : 0) : Number(m[1]); return `${String(h).padStart(2, '0')}:${m[2]}`; };
+    const fechaDe = () => { const x = v('A'); if (typeof x === 'number') return x >= 1 && x < 2958466 ? aIso(x) : ''; const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(s('A').trim()); return m ? diaReal(`${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`) : ''; };
     const t = [num('G'), num('H'), num('I')];
     const ater = [num('J'), noche ? num('K') : null];
     const f: Fila = {
-      id: `h-${r}-${v('A') ?? ''}-${v('C') ?? ''}`, fecha: fechaDe(), lugar: s('B'), salida: horaDe('C'), llegada: horaDe('D'), dronTexto: s('E'), registro: s('F'),
+      id: '', fecha: fechaDe(), lugar: s('B'), salida: horaDe('C'), llegada: horaDe('D'), dronTexto: s('E'), registro: s('F'),
       segundos: t.every((x) => x === null) ? null : Math.round((t[0] ?? 0) * 3600 + (t[1] ?? 0) * 60 + (t[2] ?? 0)),
       aterrizajes: ater.every((x) => x === null) ? null : (ater[0] ?? 0) + (ater[1] ?? 0),
       actividad: s(cAct), observaciones: s(cObs), operador: 'personal', vuelos: [], origen: 'historico',
     };
     const marca = /^Operador: .*? \((.+?)\)\. ?/.exec(f.observaciones);
     if (marca) { f.operador = marca[1] === 'Personal' ? 'personal' : 'servicio'; f.observaciones = f.observaciones.slice(marca[0].length); }
+    // El id sale del contenido original, no de su posición: así volver a cargar el libro no duplica
+    const contenido = `h-${L.slice(0, 22).map((c) => v(c) ?? '').join('|')}`, veces = (vistas.get(contenido) ?? 0) + 1;
+    vistas.set(contenido, veces); f.id = `${contenido}#${veces}`;
     filas.push(f);
     const duda = (texto: string) => dudas.push({ id: f.id, fila: r, texto });
     const min = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
     const falta = [!f.fecha && 'fecha', !f.lugar && 'lugar', !f.salida && 'salida', !f.llegada && 'llegada', f.segundos === null && 'tiempo', f.aterrizajes === null && 'aterrizajes'].filter(Boolean);
     const ano = Number(f.fecha.slice(0, 4));
-    if (falta.length) duda(`Fila incompleta: falta ${falta.join(', ')}.`);
+    const ilegible = ([['A', f.fecha], ['C', f.salida], ['D', f.llegada]] as const).filter(([c, x]) => s(c).trim() && !x).map(([c]) => `«${s(c).trim()}»`);
+    if (ilegible.length) duda(`Fecha u hora que no se entiende: ${ilegible.join(', ')}.`);
+    else if (falta.length) duda(`Fila incompleta: falta ${falta.join(', ')}.`);
     else if (ano < 2005 || ano > new Date().getFullYear() + 5) duda(`Año imposible: ${ano}.`);
-    else if (min(f.llegada) < min(f.salida)) duda(`Llegada anterior a la salida: de ${f.salida} a ${f.llegada}.`);
-    else if (f.segundos! > (min(f.llegada) - min(f.salida)) * 60 + 120) duda(`Tiempo volado mayor que la franja: ${Math.floor(f.segundos! / 60)} min en ${min(f.llegada) - min(f.salida)}.`);
+    else if (min(f.llegada) < min(f.salida) && min(f.llegada) + 1440 - min(f.salida) > 240) duda(`Llegada anterior a la salida: de ${f.salida} a ${f.llegada}.`);
+    else if (f.segundos! > ((min(f.llegada) - min(f.salida) + 1440) % 1440) * 60 + 120) duda(`Tiempo volado mayor que la franja: ${Math.floor(f.segundos! / 60)} min en ${(min(f.llegada) - min(f.salida) + 1440) % 1440}.`);
     else if (anterior && f.fecha < anterior) duda(`Fecha desordenada: ${fechaCorta(f.fecha)} va después de ${fechaCorta(anterior)}.`);
     if (f.fecha && ano >= 2005 && ano <= new Date().getFullYear() + 5) anterior = f.fecha;
   }
   if (!filas.length) throw new Error('El libro no tiene ninguna salida anotada.');
   const conTexto = (k: 'actividad' | 'observaciones') => [...filas].reverse().find((f) => f[k])?.[k] ?? '';
   return { filas, dudas, ajustes: { nombre: dato('Nombre y apellidos'), licencia: dato('Número de identificación'), direccion: dato('Dirección'), numeros: { personal: numero, servicio: '' }, actividad: conTexto('actividad'), observaciones: conTexto('observaciones') } };
+}
+
+/** Filas del Excel que faltan en el libro, con sus dudas anotadas */
+export function juntarHistorico(libro: Fila[], r: Historico): Fila[] {
+  const huella = (f: Fila) => (f.fecha && f.salida ? [f.fecha, f.salida, f.registro.trim()] : [f.fecha, f.salida, f.llegada, f.lugar, f.dronTexto, f.registro, f.segundos, f.aterrizajes, f.actividad, f.observaciones]).join('|');
+  const ids = new Set(libro.map((f) => f.id)), huellas = new Set(libro.map(huella));
+  const dias = new Set(libro.filter((f) => f.origen !== 'historico').map((f) => f.fecha));
+  return r.filas.filter((f) => !ids.has(f.id) && !huellas.has(huella(f))).map((f) => {
+    const dudas = r.dudas.filter((d) => d.id === f.id).map((d) => d.texto);
+    if (f.fecha && dias.has(f.fecha)) dudas.push('Ya había una salida ese día, traída de AirData o añadida a mano. Comprueba que no esté repetida.');
+    return dudas.length ? { ...f, duda: dudas.join(' ') } : f;
+  });
 }

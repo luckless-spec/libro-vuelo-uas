@@ -1,5 +1,6 @@
 import { Almacen } from '../almacen';
 import { app } from '../app';
+import { fechaCorta } from '../reglas';
 import { datosVacios, type Datos } from '../tipos';
 import { boton, campo, elegirArchivo, h } from '../ui';
 
@@ -10,7 +11,7 @@ export async function acceso(): Promise<HTMLElement> {
   const caja = h('main', { clase: 'acceso' }, h('div', { clase: 'tapa' }, h('h1', {}, 'Libro de vuelo'), h('p', {}, 'Piloto a distancia de UAS')));
   const cuerpo = h('div', { clase: 'hoja' });
   caja.append(cuerpo);
-  const entrar = (d: Datos) => { app.datos = d; app.ir(d.pendientes.length ? 'revisar' : 'libro'); };
+  const entrar = (d: Datos) => { app.entrar(d); app.ir(app.propuestas().filas.length ? 'revisar' : 'libro'); };
 
   const elegirCodigo = (d: Datos, texto: string) => {
     const a = clave('new-password', 'codigo'), b = clave('new-password', 'repetir');
@@ -19,7 +20,8 @@ export async function acceso(): Promise<HTMLElement> {
       campo('Código (mínimo 6 caracteres)', a), campo('Repite el código', b));
     const seguir = boton(texto, async () => {
       if (a.value !== b.value) throw new Error('Los dos códigos no coinciden.');
-      if (await app.almacen.estado() === 'nuevo') await app.almacen.crear(a.value, d); else await app.almacen.cambiarCodigo(a.value, d);
+      // Solo se sustituye un libro si esta pantalla ya nació con uno y se ha confirmado
+      if (estado === 'bloqueado') await app.enCola(() => app.almacen.reemplazar(a.value, d)); else await app.enCola(() => app.almacen.crear(a.value, d));
       entrar(d);
     }, 'principal');
     seguir.type = 'submit'; f.addEventListener('submit', (e) => e.preventDefault());
@@ -30,14 +32,20 @@ export async function acceso(): Promise<HTMLElement> {
     if (!archivo) return;
     const bytes = new Uint8Array(await archivo.arrayBuffer()), c = clave('off', 'copia');
     cuerpo.replaceChildren(h('h2', {}, 'Restaurar una copia'), h('p', {}, archivo.name), campo('Contraseña de la copia', c),
-      boton('Abrir la copia', async () => elegirCodigo({ ...datosVacios(), ...(await Almacen.restaurar(bytes, c.value)) }, 'Restaurar'), 'principal'),
+      boton('Abrir la copia', async () => {
+        const d: Datos = { ...datosVacios(), ...(await Almacen.restaurar(bytes, c.value)) };
+        const que = `La copia tiene ${d.filas.length} ${d.filas.length === 1 ? 'salida' : 'salidas'}${d.ultimaCopia ? ` y es del ${fechaCorta(d.ultimaCopia)}` : ''}.`;
+        if (estado === 'bloqueado' && !confirm(`${que} Sustituirá por completo el libro que hay en este iPhone, y no se puede deshacer. ¿Continuar?`)) return;
+        elegirCodigo(d, 'Restaurar');
+        cuerpo.prepend(h('p', { clase: 'nota' }, que));
+      }, 'principal'),
       boton('Volver', () => app.pintar()));
   };
 
   if (estado === 'bloqueado') {
     const c = clave('current-password', 'codigo');
     const abrir = boton('Abrir', async () => {
-      try { entrar({ ...datosVacios(), ...(await app.almacen.abrir(c.value)) }); } catch (e) { c.value = ''; c.focus(); throw e; }
+      try { entrar({ ...datosVacios(), ...(await app.enCola(() => app.almacen.abrir(c.value))) }); } catch (e) { c.value = ''; c.focus(); throw e; }
     }, 'principal');
     abrir.type = 'submit';
     const f = h('form', { onsubmit: (e: Event) => e.preventDefault() }, campo('Código de acceso', c), abrir);

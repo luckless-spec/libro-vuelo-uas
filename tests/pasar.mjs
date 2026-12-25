@@ -21,7 +21,7 @@ const b = await chromium.launch();
 const c = await b.newContext({ viewport: { width: 390, height: 844 }, permissions: ['clipboard-read', 'clipboard-write'] });
 await c.addInitScript(() => { window.__PRUEBA__ = true; });
 const pulsar = (p) => p.evaluate((u) => { location.href = u; }, boton);
-async function correr(m, desde) {
+async function correr(m, desde, pegado) {
   modo = m;
   const p = await c.newPage(); const pedidos = []; const errores = [];
   p.on('pageerror', (e) => errores.push(e.message));
@@ -29,6 +29,11 @@ async function correr(m, desde) {
   p.on('request', (r) => pedidos.push(r));
   await pulsar(p);
   await p.locator('#lv-pasar').waitFor();
+  const pregunta = p.getByText('¿Los pegaste en la app?');
+  await p.locator('#lv-pasar button').first().waitFor();
+  const preguntado = await pregunta.count() > 0;
+  if (preguntado) await p.getByRole('button', { name: pegado ? /^Sí/ : /^No, o/ }).click();
+  const propuesta = await p.locator('#lv-pasar input').count() ? await p.locator('#lv-pasar input').inputValue() : null;
   if (desde) {
     await p.locator('#lv-pasar input').fill(desde);
     await p.getByRole('button', { name: 'Leer vuelos' }).click();
@@ -44,7 +49,7 @@ async function correr(m, desde) {
   if (process.env.FOTO) await p.screenshot({ path: `${process.env.FOTO}/boton-${m}.png` });
   assert.deepEqual(errores, []);
   assert.ok(pedidos.every((r) => r.method() === 'GET' && r.url().startsWith(base)), 'solo GET al mismo sitio');
-  return { p, texto, lote, pedidos };
+  return { p, texto, lote, pedidos, preguntado, propuesta };
 }
 { // todo bien
   const { lote, pedidos, texto } = await correr('normal', '2030-01-01');
@@ -67,4 +72,14 @@ async function correr(m, desde) {
   assert.equal(lote.vuelos.length, 3); assert.match(texto, /solo llega hasta/); }
 { const { lote, texto } = await correr('normal', '2031-01-01'); assert.equal(lote, null); assert.match(texto, /No hay vuelos/); }
 { const { texto, lote } = await correr('rara'); assert.match(texto, /No reconozco esta página/); assert.equal(lote, null); }
+// Memoria de la fecha: no avanza si no se confirma que se pegó, ni con lecturas a medias
+const limpia = async () => { const p = await c.newPage(); await p.goto(base + '/x'); await p.evaluate(() => localStorage.clear()); await p.close(); };
+await limpia();
+{ const r = await correr('normal', '2030-01-01'); assert.equal(r.preguntado, false); assert.equal(r.propuesta, '2030-01-03', 'la primera vez propone desde el más antiguo'); }
+{ const r = await correr('normal', '2030-01-10'); assert.ok(r.preguntado); assert.equal(r.propuesta, '2030-01-01', 'sin confirmar no avanza'); }
+{ const r = await correr('normal', '2030-01-01', true); assert.equal(r.propuesta, '2030-01-01', 'un rango corto no hace avanzar'); }
+{ const r = await correr('sintabla', '2030-01-01', true); assert.ok(r.propuesta >= '2030-01-01'); }
+await limpia();
+await correr('sintabla', '2030-01-01');
+{ const r = await correr('normal', undefined, true); assert.equal(r.propuesta, '2030-01-01', 'una lista incompleta no hace avanzar'); }
 await b.close(); srv.close(); console.log('OK');

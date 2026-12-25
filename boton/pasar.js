@@ -35,7 +35,8 @@ async function lista() {
 function direccionFicha(id) {
   const usada = performance.getEntriesByType('resource').map((r) => r.name)
     .filter((n) => { const u = new URL(n); return u.origin === location.origin && u.pathname === '/flight_main'; }).at(-1);
-  const u = new URL(usada ?? '/flight_main', location.origin);
+  const u = new URL('/flight_main', location.origin);
+  if (usada) for (const [k, x] of new URL(usada).searchParams) if (/^(cur_(page|filter|tag|search)|page_id)$/.test(k)) u.searchParams.set(k, x);
   u.searchParams.set('flight', id);
   return u.href;
 }
@@ -75,11 +76,20 @@ async function principal() {
     pon('div', 'No reconozco esta página de AirData. Abre «My Logs», entra en «Flights» y vuelve a tocar el favorito. Si ya estás ahí, puede que AirData haya cambiado su web: no se ha copiado nada.');
     return cerrar();
   }
-  const fecha = (v) => v.salida?.slice(0, 10) ?? (v.epoch ? dia(v.epoch) : '9999-12-31');
-  let guardada = ''; try { guardada = localStorage.getItem('lv-desde') ?? ''; } catch { /* sin memoria */ }
+  const fecha = (v) => v.salida?.slice(0, 10) ?? (v.epoch ? dia(v.epoch + 14 * 3600) : '9999-12-31');
+  // Lo copiado solo se da por pasado cuando el piloto confirma que lo pegó en la app
+  let memo = {}; try { memo = JSON.parse(localStorage.getItem('lv-memoria')) ?? {}; } catch { /* sin memoria */ }
+  const recordar = (m) => { memo = m; try { localStorage.setItem('lv-memoria', JSON.stringify(m)); } catch { /* sin memoria */ } };
+  if (memo.copiado) await new Promise((seguir) => {
+    pon('div', `El ${bonita(memo.copiado.dia)} copiaste ${memo.copiado.n} ${memo.copiado.n === 1 ? 'vuelo' : 'vuelos'}. ¿Los pegaste en la app?`);
+    boton('Sí, ya están en la app', true, () => { recordar({ desde: memo.copiado.siguiente }); seguir(); });
+    boton('No, o no estoy seguro', false, () => { recordar({ desde: memo.desde }); seguir(); });
+    cerrar();
+  });
+  limpiar();
   pon('div', `AirData muestra ${vuelos.length} vuelos. ¿Desde qué fecha los paso?`);
   const campo = pon('input', '', `padding:${12 * ancho}px;border:${1.5 * ancho}px solid #16264a;border-radius:${10 * ancho}px;background:#fff;min-height:${48 * ancho}px`);
-  campo.type = 'date'; campo.setAttribute('aria-label', 'Desde'); campo.value = guardada || dia(Date.now() / 1000 - 30 * 86400);
+  campo.type = 'date'; campo.setAttribute('aria-label', 'Desde'); campo.value = memo.desde || vuelos.map(fecha).sort()[0];
   pon('div', 'Si alguno ya está en tu libro, la app no lo duplica.');
   boton('Leer vuelos', true, async () => {
     const desde = campo.value || '0000-00-00';
@@ -91,11 +101,14 @@ async function principal() {
     const estado = pon('div', ''); let parar = false;
     pon('div', 'No cambies de pestaña hasta que termine.');
     boton('Parar', false, () => { parar = true; });
-    const bien = [], fallos = [];
+    const bien = [], fallos = [], avisos = [];
     for (const [i, v] of elegidos.entries()) {
       if (parar) break;
       estado.textContent = `Leyendo ${i + 1} de ${elegidos.length}…`;
-      try { bien.push(await leerVuelo(v)); }
+      try {
+        bien.push(await leerVuelo(v));
+        if (v.sinNombre) avisos.push(`${v.salida ? bonita(v.salida) : v.titulo}: copiado sin carpeta, porque no encuentro su nombre`);
+      }
       catch (e) { fallos.push(`${v.salida ? bonita(v.salida) : v.titulo}: ${e.name === 'AbortError' ? 'AirData no responde' : e.message}`); }
       await espera(300);
     }
@@ -103,20 +116,24 @@ async function principal() {
     if (!bien.length) pon('div', parar ? 'Parado. No se ha leído ningún vuelo.' : 'No he podido leer ningún vuelo. No se ha copiado nada. Recarga la página de AirData e inténtalo otra vez.').dataset.fin = '1';
     else {
       pon('div', `${bien.length} ${bien.length === 1 ? 'vuelo leído' : 'vuelos leídos'}${parar ? ' antes de parar' : ''}.`).dataset.fin = '1';
-      const texto = JSON.stringify({ formato: 'libro-vuelo', version: 1, vuelos: bien, fallos });
+      const texto = JSON.stringify({ formato: 'libro-vuelo', version: 1, vuelos: bien, fallos: [...fallos, ...avisos] });
       const b = boton(`Copiar ${bien.length} ${bien.length === 1 ? 'vuelo' : 'vuelos'}`, true, async () => {
         let ok = true;
         try { await navigator.clipboard.writeText(texto); }
         catch { const a = pon('textarea', '', `height:${90 * ancho}px`); a.value = texto; a.select(); ok = document.execCommand('copy'); if (ok) a.remove(); }
         b.textContent = ok ? 'Copiado' : 'Copia a mano el texto de abajo';
         if (!ok) return;
-        if (!fallos.length && !parar) try { localStorage.setItem('lv-desde', dia(Date.now() / 1000 - 14 * 86400)); } catch { /* sin memoria */ }
+        // Solo se avanza la fecha si se leyó todo lo que faltaba, sin huecos
+        const completa = !fallos.length && !parar && !corta && (!memo.desde || desde <= memo.desde);
+        const ahora = Date.now() / 1000, antes = memo.desde || (desde > masAntiguo ? masAntiguo : desde);
+        recordar({ desde: antes, copiado: { dia: dia(ahora), n: bien.length, siguiente: completa ? [dia(ahora - 14 * 86400), desde].sort()[1] : antes } });
         aviso.textContent = 'Ahora abre la app Libro de vuelo y toca «Pegar vuelos».';
       });
       const aviso = pon('div', '');
     }
     if (corta) pon('div', corta);
     if (fallos.length) pon('div', `No leídos (${fallos.length}):\n${fallos.join('\n')}`, 'white-space:pre-line;color:#9a3412');
+    if (avisos.length) pon('div', avisos.join('\n'), 'white-space:pre-line;color:#9a3412');
     cerrar();
   });
   cerrar();

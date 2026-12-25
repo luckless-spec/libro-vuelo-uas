@@ -26,6 +26,6 @@ it('leerGrupos y leerFilas: del selector y de la tabla, con carpeta y sin ella',
   expect(g.get('123456')).toBe('20300115 - Peña & Río*');
   const fila = (id: string, grupo: string, titulo = 'Jan 15th, 2030 10:59AM') => ['<input>', '', titulo, 'Piloto', 'Dron', 'x@y.z', '', id, '1894701540', 'a_bcd', '3', grupo, '', ''];
   expect(leerFilas([fila('', ''), fila('a'.repeat(32), '123456'), fila('b'.repeat(32), '', '<b>Mi vuelo</b>')], g)).toEqual([
-    { id: 'a'.repeat(32), titulo: 'Jan 15th, 2030 10:59AM', salida: '2030-01-15T10:59', epoch: 1894701540, carpeta: '20300115 - Peña & Río*' },
-    { id: 'b'.repeat(32), titulo: 'Mi vuelo', salida: null, epoch: 1894701540, carpeta: null }]);
+    { id: 'a'.repeat(32), titulo: 'Jan 15th, 2030 10:59AM', salida: '2030-01-15T10:59', epoch: 1894701540, carpeta: '20300115 - Peña & Río*', sinNombre: false },
+    { id: 'b'.repeat(32), titulo: 'Mi vuelo', salida: null, epoch: 1894701540, carpeta: null, sinNombre: false }]);
 });

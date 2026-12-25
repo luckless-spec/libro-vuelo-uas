@@ -9,7 +9,7 @@ const FORMAS = [
   ['un número de operador', /\bESP[a-z0-9]{13}\b/i],
   ['un número de licencia', /\bESP-[A-Z]{2,4}-\w*\d{4,}/i],
   ['un número de serie DJI', /\b1581[A-Z0-9]{10,}\b/],
-  ['un correo', /[\w.+-]+@(?!users\.noreply\.github\.com|anthropic\.com)[\w-]+\.(com|es|org|net|eu)\b/i],
+  ['un correo', /[\w.+-]+@(?!users\.noreply\.github\.com|anthropic\.com|ejemplo\.invalid)(?:[\w-]+\.)+[a-z]{2,}\b/i],
   ['una copia de seguridad', /"formato"\s*:\s*"libro-vuelo-copia"/],
 ];
 export function problemas(nombre, bytes) {

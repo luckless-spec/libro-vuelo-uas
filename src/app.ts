@@ -1,7 +1,13 @@
 import { Almacen } from './almacen';
+import { proponer } from './reglas';
 import { datosVacios, type Datos } from './tipos';
 
 export type Pantalla = 'acceso' | 'libro' | 'pegar' | 'revisar' | 'editar' | 'operadores' | 'excel' | 'ajustes';
+/** El libro se bloqueó mientras se esperaba: no hay que mostrar nada más */
+export class Bloqueado extends Error { override name = 'Bloqueado'; constructor() { super('El libro está bloqueado.'); } }
+
+let cola: Promise<unknown> = Promise.resolve();
+let abierto = false;
 /** Estado vivo de la app. Las pantallas cambian los datos solo con `cambiar`. */
 export const app = {
   almacen: new Almacen(),
@@ -12,12 +18,44 @@ export const app = {
   filtro: 'todo' as 'todo' | 'personal' | 'servicio',
   seccion: '' as string,
   pintar: () => {},
-  ir(p: Pantalla, fila: string | null = null) { app.pantalla = p; app.fila = fila; app.pintar(); window.scrollTo(0, 0); },
+  /** Guarda ya lo escrito en el formulario abierto */
+  volcar: null as (() => void) | null,
+  /** Salidas propuestas con los vuelos sin revisar, siempre sobre el libro actual */
+  propuestas: () => proponer(app.datos.pendientes, app.datos.filas, app.datos.ajustes, app.datos.ignorados),
+  ir(p: Pantalla, fila: string | null = null) {
+    if (!abierto && p !== 'acceso') return;
+    app.volcar?.(); app.volcar = null;
+    app.pantalla = p; app.fila = fila; app.pintar(); window.scrollTo(0, 0);
+  },
+  /** Todo lo que lee o escribe el libro pasa por aquí, de uno en uno */
+  enCola<T>(f: () => Promise<T>): Promise<T> {
+    const p = cola.then(f, f);
+    cola = p.catch(() => undefined);
+    return p;
+  },
+  entrar(d: Datos) { abierto = true; app.datos = d; },
   /** Aplica el cambio a una copia, lo guarda cifrado y solo entonces lo muestra */
   async cambiar(f: (d: Datos) => void) {
-    const d = structuredClone(app.datos);
-    f(d);
-    await app.almacen.guardar(d);
-    app.datos = d;
+    if (!abierto) throw new Bloqueado();
+    await app.enCola(async () => {
+      const d = structuredClone(app.datos);
+      f(d);
+      await app.almacen.guardar(d);
+      app.datos = d;
+    });
+    if (!abierto) throw new Bloqueado();
+  },
+  async cambiarCodigo(codigo: string) {
+    if (!abierto) throw new Bloqueado();
+    await app.enCola(() => app.almacen.cambiarCodigo(codigo, app.datos));
+    if (!abierto) throw new Bloqueado();
+  },
+  /** Tapa el libro al momento; la clave y los datos se borran cuando acaba lo que se esté guardando */
+  bloquear() {
+    if (!abierto) return;
+    app.volcar?.(); app.volcar = null;
+    abierto = false;
+    void app.enCola(async () => { app.almacen.bloquear(); app.datos = datosVacios(); });
+    app.ir('acceso');
   },
 };

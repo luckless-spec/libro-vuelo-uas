@@ -13,8 +13,10 @@ function dronesConocidos(): Pick<Dron, 'texto' | 'registro'>[] {
 }
 
 /** Formulario de una salida. `leer` devuelve la fila con lo escrito. */
-function formulario(inicial: Fila) {
-  const f: Fila = structuredClone(inicial);
+function formulario(inicial: Fila, clave: string) {
+  const base = JSON.stringify(inicial), previo = app.datos.borradores[clave];
+  const recuperado = previo?.base === base;
+  const f: Fila = structuredClone(recuperado ? previo.fila : inicial);
   const texto = (k: 'lugar' | 'dronTexto' | 'registro', extra = {}) => h('input', { type: 'text', value: f[k], ...extra });
   const area = (k: 'actividad' | 'observaciones') => h('textarea', { rows: 3, value: f[k] });
   const lugares = h('datalist', { id: 'lugares' }, distintos('lugar').map((v) => h('option', { value: v })));
@@ -54,7 +56,19 @@ function formulario(inicial: Fila) {
     return { ...resto, lugar: lugar.value.trim(), fecha: fecha.value, salida: salida.value.slice(0, 5), llegada: llegada.value.slice(0, 5), dronTexto: dron.value.trim(), registro: registro.value.trim(),
       segundos: p.every((x) => x === null) ? null : (p[0] ?? 0) * 3600 + (p[1] ?? 0) * 60 + (p[2] ?? 0), aterrizajes: entero(ater), actividad: actividad.value.trim(), observaciones: observaciones.value.trim() };
   };
-  return { nodo, leer };
+  if (recuperado) nodo.prepend(h('p', { clase: 'nota' }, 'He recuperado lo que habías escrito sin guardar.'));
+  // Lo escrito se guarda cifrado al dejar la pantalla o la app, por si se bloquea
+  let tocado = false;
+  const anotar = () => { tocado = true; };
+  for (const e of ['input', 'change', 'click']) nodo.addEventListener(e, anotar);
+  app.volcar = () => {
+    if (!tocado) return;
+    tocado = false;
+    const fila = leer();
+    app.cambiar((d) => { d.borradores[clave] = { base, fila }; }).catch(() => {});
+  };
+  const cerrar = () => { tocado = false; };
+  return { nodo, leer, cerrar };
 }
 function comprobar(f: Fila): Fila {
   const falta = puedeGuardar(f);
@@ -63,54 +77,60 @@ function comprobar(f: Fila): Fila {
 }
 
 export function revisar(): HTMLElement {
-  const [p] = app.datos.pendientes, n = app.datos.pendientes.length;
-  if (!p) return h('main', {}, h('h1', {}, 'Nada por revisar'), boton('Volver al libro', () => app.ir('libro'), 'principal'));
-  const { fila } = p, form = formulario(fila), carpeta = fila.vuelos[0]?.carpeta;
-  const seguir = () => app.ir(app.datos.pendientes.length ? 'revisar' : 'libro');
+  const { filas, avisos } = app.propuestas(), [fila] = filas, n = filas.length;
+  if (!fila) return h('main', {}, h('h1', {}, 'Nada por revisar'), boton('Volver al libro', () => app.ir('libro'), 'principal'));
+  const enLibro = new Set(app.datos.filas.flatMap((x) => x.vuelos.map((v) => v.id)));
+  const nuevos = fila.vuelos.filter((v) => !enLibro.has(v.id)), ids = new Set(nuevos.map((v) => v.id));
+  const form = formulario(fila, fila.id), carpeta = nuevos[0]?.carpeta;
+  const seguir = () => app.ir(app.propuestas().filas.length ? 'revisar' : 'libro');
   return h('main', {}, h('h1', {}, 'Revisar salida'),
     h('p', { clase: 'cuenta' }, n === 1 ? 'Es la última.' : `Quedan ${n}.`),
     h('div', { clase: 'ficha' }, h('p', {}, h('strong', {}, fechaCorta(fila.fecha)), ` ${carpeta ?? 'Sin carpeta en AirData'}`), franja(fila),
       h('p', {}, `${fila.vuelos.length === 1 ? '1 vuelo' : `${fila.vuelos.length} vuelos`}, ${duracion(fila.segundos)} en el aire`)),
-    p.avisos.map((a) => h('p', { clase: 'nota' }, a)), form.nodo,
+    avisos.filter((a) => a.filaId === fila.id).map((a) => h('p', { clase: 'nota' }, a.texto)), form.nodo,
     boton('Guardar en el libro', async () => {
       const f = comprobar(form.leer()), dv = fila.vuelos[0]?.dron;
       await app.cambiar((d) => {
         d.filas = aplicar(d.filas, f);
-        d.pendientes = d.pendientes.filter((x) => x.fila.id !== fila.id);
-        if (dv && !d.ajustes.drones.some((x) => x.id === dv.id)) {
+        d.pendientes = d.pendientes.filter((v) => !ids.has(v.id));
+        delete d.borradores[fila.id];
+        const conocido = d.ajustes.drones.find((x) => x.id === dv?.id);
+        if (conocido) conocido.registro ||= f.registro;
+        else if (dv) {
           d.ajustes.drones.push({ id: dv.id, modelo: dv.modelo || dv.nombre, texto: f.dronTexto, registro: f.registro });
-          for (const x of d.pendientes) if (x.fila.vuelos[0]?.dron.id === dv.id && !x.fila.dronTexto) { x.fila.dronTexto = f.dronTexto; x.fila.registro = f.registro; x.avisos = x.avisos.filter((a) => !a.startsWith('Es la primera vez')); }
         }
       });
-      seguir(); avisar('Guardada en el libro');
+      form.cerrar(); seguir(); avisar('Guardada en el libro');
     }, 'principal'),
     boton('No anotar', async () => {
       if (!confirm('Estos vuelos no se anotarán ni volverán a aparecer. ¿Continuar?')) return;
       await app.cambiar((d) => {
-        const enLibro = new Set(d.filas.flatMap((x) => x.vuelos.map((v) => v.id)));
-        d.ignorados.push(...fila.vuelos.map((v) => v.id).filter((id) => !enLibro.has(id)));
-        d.pendientes = d.pendientes.filter((x) => x.fila.id !== fila.id);
+        d.ignorados.push(...ids);
+        d.pendientes = d.pendientes.filter((v) => !ids.has(v.id));
+        delete d.borradores[fila.id];
       });
-      seguir();
+      form.cerrar(); seguir();
     }), boton('Dejarlo para luego', () => app.ir('libro')));
 }
 
 export function editar(): HTMLElement {
   const previa = app.datos.filas.find((f) => f.id === app.fila);
   const a = app.datos.ajustes;
-  const base: Fila = previa ?? { id: `m-${crypto.randomUUID()}`, fecha: hoy(), lugar: '', salida: '', llegada: '', dronTexto: '', registro: '', aterrizajes: null, segundos: null, actividad: a.actividad, observaciones: a.observaciones, operador: null, vuelos: [], origen: 'manual' };
-  const form = formulario(base);
+  const clave = previa ? `editar-${previa.id}` : 'nueva';
+  const base: Fila = previa ?? { id: '', fecha: hoy(), lugar: '', salida: '', llegada: '', dronTexto: '', registro: '', aterrizajes: null, segundos: null, actividad: a.actividad, observaciones: a.observaciones, operador: null, vuelos: [], origen: 'manual' };
+  const form = formulario(base, clave);
   return h('main', {}, h('h1', {}, previa ? 'Editar salida' : 'Añadir salida'), previa && previa.vuelos.length > 0 && h('div', { clase: 'ficha' }, franja(previa)), previa?.duda && h('p', { clase: 'nota' }, previa.duda), form.nodo,
     boton(previa ? 'Guardar cambios' : 'Guardar en el libro', async () => {
       const f = comprobar(form.leer());
-      await app.cambiar((d) => { d.filas = aplicar(d.filas, f); });
-      app.ir('libro'); avisar('Guardada en el libro');
+      f.id ||= `m-${crypto.randomUUID()}`;
+      await app.cambiar((d) => { d.filas = aplicar(d.filas, f); delete d.borradores[clave]; });
+      form.cerrar(); app.ir('libro'); avisar('Guardada en el libro');
     }, 'principal'),
     previa?.duda && boton('Está bien así', async () => { await app.cambiar((d) => { delete d.filas.find((x) => x.id === previa.id)!.duda; }); app.ir('libro'); }),
     boton('Volver al libro', () => app.ir('libro')),
     previa && boton('Borrar del libro', async () => {
       if (!confirm(`¿Borrar la salida del ${fechaCorta(previa.fecha)} en ${previa.lugar || 'lugar sin anotar'}? No se puede deshacer.`)) return;
-      await app.cambiar((d) => { d.filas = d.filas.filter((x) => x.id !== previa.id); });
-      app.ir('libro'); avisar('Borrada');
+      await app.cambiar((d) => { d.filas = d.filas.filter((x) => x.id !== previa.id); delete d.borradores[clave]; });
+      form.cerrar(); app.ir('libro'); avisar('Borrada');
     }, 'peligro'));
 }

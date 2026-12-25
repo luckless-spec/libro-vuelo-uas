@@ -121,3 +121,8 @@ expect(leerCarpeta(null)).toEqual({ lugar: '', operador: null });
 - Las salidas por revisar se guardan cifradas; la app se bloquea tras 60 segundos en segundo plano.
 - Los vuelos que llegan tarde actualizan la salida existente. Los cambios hechos en AirData solo se avisan.
 - Pendiente de comprobar: el botón definitivo y la app en un iPhone real.
+
+## Revisión independiente
+
+Corregidos los hallazgos críticos e importantes (`tests/revision.test.ts` y los dos recorridos). Los vuelos sin revisar se guardan sueltos y las salidas se proponen siempre sobre el libro actual.
+Aplazado: el aviso de cambios en AirData no dice qué cambió ni detecta un cambio de dron; no hay control de datos antes de subir (actúa al recibir la subida).

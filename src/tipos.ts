@@ -29,8 +29,8 @@ export interface Fila {
   /** Algo que conviene comprobar; se quita al guardar la fila */
   duda?: string;
 }
-/** Salida leída de AirData que espera el visto bueno del piloto */
-export interface Pendiente { fila: Fila; avisos: string[] }
+/** Lo escrito en un formulario sin guardar. `base` es la fila de la que partía. */
+export interface Borrador { base: string; fila: Fila }
 export interface Ajustes {
   nombre: string;
   direccion: string;
@@ -43,12 +43,16 @@ export interface Ajustes {
 }
 export interface Datos {
   filas: Fila[];
-  pendientes: Pendiente[];
+  /** Vuelos recibidos sin revisar; las salidas se proponen siempre sobre el libro actual */
+  pendientes: Vuelo[];
   ignorados: string[];
   ajustes: Ajustes;
   ultimaCopia: string | null;
+  borradores: Record<string, Borrador>;
+  /** Avisos de la última lectura, hasta que el piloto los dé por vistos */
+  avisos: string[];
 }
 export const ajustesVacios = (): Ajustes => ({
   nombre: '', direccion: '', licencia: '', numeros: { personal: '', servicio: '' }, nombreServicio: 'Servicio', drones: [], actividad: '', observaciones: '',
 });
-export const datosVacios = (): Datos => ({ filas: [], pendientes: [], ignorados: [], ajustes: ajustesVacios(), ultimaCopia: null });
+export const datosVacios = (): Datos => ({ filas: [], pendientes: [], ignorados: [], ajustes: ajustesVacios(), ultimaCopia: null, borradores: {}, avisos: [] });

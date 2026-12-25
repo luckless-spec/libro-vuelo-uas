@@ -4,9 +4,9 @@ App para iPhone que lleva el libro de vuelo de un piloto a distancia de UAS a pa
 
 ## Privacidad
 
-Este repositorio es público, pero solo contiene el programa. Los vuelos y los datos personales se guardan cifrados en el iPhone y no se envían a ningún servidor. Antes de cada publicación, un control automático detiene la subida si encuentra algo que parezca un número de operador, de licencia o de serie, un correo o un Excel con datos.
+Este repositorio es público, pero solo contiene el programa. Los vuelos y los datos personales se guardan cifrados en el iPhone y no se envían a ningún servidor. En cada subida, un control automático avisa e impide publicar la app si encuentra algo que parezca un número de operador, de licencia o de serie, un correo o un Excel con datos.
 
-El control reconoce formas conocidas, no nombres ni lugares: no subas aquí tu libro, tus copias ni capturas de pantalla.
+El control reconoce formas conocidas, no nombres ni lugares, y actúa cuando el archivo ya está en GitHub: no subas aquí tu libro, tus copias ni capturas de pantalla.
 
 ## Instalar la app
 

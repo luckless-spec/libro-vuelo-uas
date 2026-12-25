@@ -27,7 +27,7 @@ export function boton(texto: string, f: (b: HTMLButtonElement) => unknown, clase
   const b = h('button', { type: 'button', clase }, texto);
   b.addEventListener('click', async () => {
     b.disabled = true;
-    try { await f(b); } catch (e) { avisar(e instanceof Error ? e.message : 'Algo ha fallado. Inténtalo otra vez.', true); } finally { b.disabled = false; }
+    try { await f(b); } catch (e) { if ((e as Error)?.name !== 'Bloqueado') avisar(e instanceof Error ? e.message : 'Algo ha fallado. Inténtalo otra vez.', true); } finally { b.disabled = false; }
   });
   return b;
 }

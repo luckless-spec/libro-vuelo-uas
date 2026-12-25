@@ -22,16 +22,18 @@ export const aterrizajes = (n: number | null) => (n === null ? '' : n === 1 ? '1
 /** Incorpora lo copiado por el botón a la lista de salidas por revisar */
 export async function recibir(texto: string): Promise<void> {
   const lote = leerLote(texto);
-  const { filas, ajustes, pendientes, ignorados } = app.datos;
-  const enEspera = pendientes.flatMap((p) => p.fila.vuelos);
   const recibidos = new Set(lote.vuelos.map((v) => v.id));
-  const enLibro = new Set(filas.flatMap((f) => f.vuelos.map((v) => v.id)));
-  const r = proponer([...lote.vuelos, ...enEspera.filter((v) => !recibidos.has(v.id) && !enLibro.has(v.id))], filas, ajustes, ignorados);
-  await app.cambiar((d) => { d.pendientes = r.filas.map((fila) => ({ fila, avisos: r.avisos.filter((x) => x.filaId === fila.id).map((x) => x.texto) })); });
+  await app.cambiar((d) => {
+    d.pendientes = [...lote.vuelos, ...d.pendientes.filter((v) => !recibidos.has(v.id))];
+    const { cambios } = proponer(d.pendientes, d.filas, d.ajustes, d.ignorados);
+    d.avisos = [...lote.fallos.map((x) => `Al leer AirData: ${x}.`), ...cambios];
+    const vistos = new Set([...d.ignorados, ...d.filas.flatMap((f) => f.vuelos.map((v) => v.id))]);
+    d.pendientes = d.pendientes.filter((v) => !vistos.has(v.id));
+  });
+  const n = app.propuestas().filas.length;
   try { await navigator.clipboard.writeText(''); } catch { /* el portapapeles no se deja vaciar */ }
-  const partes = [r.filas.length ? '' : 'No hay vuelos nuevos.', lote.fallos.length ? `El botón no pudo leer: ${lote.fallos.join('; ')}.` : '', ...r.cambios].filter(Boolean);
-  app.ir(r.filas.length ? 'revisar' : 'libro');
-  if (partes.length) avisar(partes.join(' '), lote.fallos.length > 0 || r.cambios.length > 0);
+  app.ir(n ? 'revisar' : 'libro');
+  if (!n) avisar('No hay vuelos nuevos.');
 }
 async function pegar() {
   let t: string;
@@ -50,10 +52,12 @@ export function libro(): HTMLElement {
   const seg = ver.reduce((s, f) => s + (f.segundos ?? 0), 0);
   m.append(h('header', { clase: 'resumen' }, h('h1', {}, 'Libro de vuelo'),
     d.filas.length > 0 && h('p', {}, h('strong', {}, duracion(seg)), ` en ${ver.length} ${ver.length === 1 ? 'salida' : 'salidas'}`)));
-  if (d.pendientes.length) m.append(h('div', { clase: 'llamada' }, h('p', {}, d.pendientes.length === 1 ? 'Tienes 1 salida por revisar.' : `Tienes ${d.pendientes.length} salidas por revisar.`), boton('Revisar', () => app.ir('revisar'), 'principal')));
+  if (d.avisos.length) m.append(h('div', { clase: 'nota' }, d.avisos.map((x) => h('p', {}, x)), boton('Entendido', async () => { await app.cambiar((e) => { e.avisos = []; }); app.pintar(); })));
+  const porRevisar = app.propuestas().filas.length;
+  if (porRevisar) m.append(h('div', { clase: 'llamada' }, h('p', {}, porRevisar === 1 ? 'Tienes 1 salida por revisar.' : `Tienes ${porRevisar} salidas por revisar.`), boton('Revisar', () => app.ir('revisar'), 'principal')));
   const dias = d.ultimaCopia ? (Date.parse(hoy()) - Date.parse(d.ultimaCopia)) / 86400000 : Infinity;
   if (d.filas.length && dias > 30) m.append(h('div', { clase: 'llamada suave' }, h('p', {}, d.ultimaCopia ? `Tu última copia de seguridad es del ${fechaCorta(d.ultimaCopia)}.` : 'Aún no tienes copia de seguridad.'), boton('Hacer copia', () => { app.seccion = 'copia'; app.ir('ajustes'); })));
-  m.append(boton('Pegar vuelos', pegar, d.pendientes.length ? '' : 'principal'));
+  m.append(boton('Pegar vuelos', pegar, porRevisar ? '' : 'principal'));
   if (!d.filas.length) {
     m.append(h('div', { clase: 'vacio' }, h('h2', {}, 'Tu libro está vacío'), h('p', {}, 'Empieza cargando el Excel que ya tienes. Después instala el botón de AirData para traer los vuelos nuevos.'),
       boton('Cargar mi Excel', () => { app.seccion = 'historico'; app.ir('ajustes'); }), boton('Instalar el botón de AirData', () => { app.seccion = 'boton'; app.ir('ajustes'); })));

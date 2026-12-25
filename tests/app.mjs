@@ -16,12 +16,12 @@ const b = await chromium.launch();
 const errores = [], fuera = [];
 async function telefono() {
   const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true, locale: 'es-ES' });
-  await c.addInitScript(() => { navigator.canShare = undefined; });
+  await c.addInitScript(() => { navigator.canShare = undefined; const real = Date.now.bind(Date); window.__salto = 0; Date.now = () => real() + window.__salto; });
   c.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:')) fuera.push(r.url()); });
   const p = await c.newPage();
   p.on('pageerror', (e) => errores.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error') errores.push(m.text()); });
-  p.on('dialog', (d) => d.accept());
+  p.dialogos = []; p.on('dialog', (d) => { p.dialogos.push(d.message()); d.accept(); });
   await p.goto(url);
   return p;
 }
@@ -43,6 +43,11 @@ const v = (n, carpeta, salida, segundos) => ({ id: String(n).padStart(32, '0'), 
 const lote = (vuelos, fallos = []) => JSON.stringify({ formato: 'libro-vuelo', version: 1, vuelos, fallos });
 const copiar = (p, t) => p.evaluate((x) => navigator.clipboard.writeText(x), t);
 
+/** Sale de la app y vuelve pasado un rato */
+const salir = (p, ms) => p.evaluate(async (x) => {
+  const poner = (h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); };
+  poner(true); await new Promise((r) => setTimeout(r, 200)); window.__salto += x; poner(false);
+}, ms);
 const p = await telefono();
 await foto(p, '1-inicio');
 await estrenar(p); await foto(p, '2-vacio');
@@ -97,12 +102,26 @@ await p.getByText('en 2 salidas').waitFor();
 await p.locator('.opciones label', { hasText: 'Agentes' }).click(); await p.getByText('en 1 salida').waitFor();
 await p.locator('.opciones label', { hasText: 'Todo' }).click();
 
+// Un vuelo tardío pendiente no pisa lo que se corrija después en el libro
+await copiar(p, lote([v(5, '20300118 - Cerro Falso', '2030-01-18T18:00', 600)], ['16/01/2030 10:00: AirData no responde']));
+await boton(p, 'Pegar vuelos').click(); await p.getByText('de una salida ya guardada').waitFor();
+await boton(p, 'Dejarlo para luego').click(); await p.getByText('AirData no responde').waitFor();
+await boton(p, 'Entendido').click(); await p.getByText('AirData no responde').waitFor({ state: 'detached' });
+await p.locator('.renglon').first().click(); await p.getByLabel('Lugar').fill('Cerro Corregido'); await boton(p, 'Guardar cambios').click();
+await boton(p, 'Excel').click(); await p.getByText('Hay 1 salida por revisar').waitFor(); await boton(p, 'Libro').click();
+await boton(p, 'Revisar').click(); assert.equal(await p.getByLabel('Lugar').inputValue(), 'Cerro Corregido');
+// Lo escrito sin guardar sobrevive al bloqueo
+await p.getByLabel('Observaciones', { exact: true }).fill('A medias'); await salir(p, 5000); assert.ok(await boton(p, 'Guardar en el libro').isVisible(), 'una salida corta no bloquea');
+await salir(p, 61000); await p.getByLabel('Código de acceso').fill('123456'); await boton(p, 'Abrir').click();
+await p.getByText('He recuperado').waitFor(); assert.equal(await p.getByLabel('Observaciones', { exact: true }).inputValue(), 'A medias');
+await boton(p, 'Guardar en el libro').click(); await p.getByText('en 2 salidas').waitFor(); assert.match(await p.locator('main').innerText(), /Cerro Corregido[\s\S]*2 aterrizajes/);
+
 // Excel
 await boton(p, 'Excel').click(); await foto(p, '6-excel');
 await boton(p, 'Preparar Excel').click();
 const xlsx = await descargar(p, 'Compartir Excel');
 const textos = strFromU8(unzipSync(new Uint8Array(xlsx))['xl/sharedStrings.xml']);
-for (const t of ['Laguna Inventada', 'Cerro Falso', 'OP-PERSONAL', 'OP-SERVICIO', 'SERIE-1']) assert.ok(textos.includes(t), t);
+for (const t of ['Laguna Inventada', 'Cerro Corregido', 'OP-PERSONAL', 'OP-SERVICIO', 'SERIE-1']) assert.ok(textos.includes(t), t);
 
 // Copia
 await boton(p, 'Ajustes').click(); await p.getByText('Copia de seguridad', { exact: true }).click();
@@ -132,6 +151,11 @@ const p3 = await telefono();
 await p3.getByLabel('Contraseña de la copia').fill('clave larga'); await boton(p3, 'Abrir la copia').click();
 await p3.getByLabel('Código (mínimo 6 caracteres)').fill('abcdef'); await p3.getByLabel('Repite el código').fill('abcdef');
 await boton(p3, 'Restaurar').click(); await p3.getByText('en 2 salidas').waitFor();
+// Restaurar encima de un libro existente pide confirmación
+await boton(p2, 'Ajustes').click(); await boton(p2, 'Bloquear ahora').click(); await p2.getByText('He olvidado el código').click(); p2.dialogos.length = 0;
+{ const [f] = await Promise.all([p2.waitForEvent('filechooser'), boton(p2, 'Restaurar una copia').click()]); await f.setFiles({ name: 'copia.json', mimeType: 'application/json', buffer: copia }); }
+await p2.getByLabel('Contraseña de la copia').fill('clave larga'); await boton(p2, 'Abrir la copia').click(); await p2.getByLabel('Repite el código').waitFor();
+assert.match(p2.dialogos.join(), /2 salidas.*Sustituirá por completo/);
 
 assert.deepEqual(errores.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)), []); assert.deepEqual(fuera, [], 'no se conecta a ningún otro sitio');
 await b.close(); srv.close(); console.log('OK');
