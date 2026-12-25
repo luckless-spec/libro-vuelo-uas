@@ -16,7 +16,7 @@ export const vuelos = [
   { id: id(6), t: 'Vuelo de la charca', g: '700002', e: 1893661500, dur: '20m 15s', dron: 'Vencejo', dronId: D2, modelo: 'Mini5Pro/iOS' }, // 03/01/2030 10:05
 ];
 const grupos = [['700001', '20300115 - Laguna Inventada*'], ['700002', '20300103 - Charca de Prueba']];
-const celdas = (v) => ['<input type="checkbox">', '', v?.t ?? 'RESUMEN', 'Piloto Inventado', v?.dron ?? '', 'p@ejemplo.es', '', v?.id ?? '', String(v?.e ?? 1894701540), 'a_bcd', '3', v?.g ?? '', '', ''];
+const celdas = (v) => ['<input type="checkbox">', '', v?.t ?? 'RESUMEN', 'Piloto Inventado', v?.dron ?? '', 'p@ejemplo.invalid', '', v?.id ?? '', String(v?.e ?? 1894701540), 'a_bcd', '3', v?.g ?? '', '', ''];
 export const pagina = (conTabla = true) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=980"><body>
 <select id="existing_flight_group">${grupos.map(([v, n]) => `<option value="${v}" data-title="${n}">${n}</option>`).join('')}</select>
 <table id="item_list_dt"><tbody>${[null, ...vuelos.slice(0, 3)].map((v) => `<tr class="init_tr">${celdas(v).map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>

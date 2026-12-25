@@ -1,0 +1,137 @@
+// Recorrido completo de la app publicada (dist/) con datos inventados
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
+import { strFromU8, unzipSync } from 'fflate';
+const { chromium } = createRequire('/')('playwright');
+const tipos = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json', woff2: 'font/woff2' };
+const srv = createServer((q, s) => {
+  const r = 'dist' + (q.url.split('?')[0].replace('/libro/', '/').replace(/\/$/, '/index.html'));
+  if (!existsSync(r)) { s.statusCode = 404; return s.end(); }
+  s.setHeader('content-type', tipos[r.split('.').at(-1)] ?? 'application/octet-stream'); s.end(readFileSync(r));
+}).listen(0);
+const url = `http://localhost:${srv.address().port}/libro/`;
+const b = await chromium.launch();
+const errores = [], fuera = [];
+async function telefono() {
+  const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true, locale: 'es-ES' });
+  await c.addInitScript(() => { navigator.canShare = undefined; });
+  c.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:')) fuera.push(r.url()); });
+  const p = await c.newPage();
+  p.on('pageerror', (e) => errores.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error') errores.push(m.text()); });
+  p.on('dialog', (d) => d.accept());
+  await p.goto(url);
+  return p;
+}
+const foto = async (p, n) => {
+  if (process.env.FOTO) await p.screenshot({ path: `${process.env.FOTO}/app-${n}.png`, fullPage: true });
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n}: no se sale de la pantalla`);
+};
+const boton = (p, n) => p.getByRole('button', { name: n, exact: true });
+async function estrenar(p) {
+  await p.getByLabel('Código (mínimo 6 caracteres)').fill('123456');
+  await p.getByLabel('Repite el código').fill('123456');
+  await boton(p, 'Empezar').click();
+  await p.getByText('Tu libro está vacío').waitFor();
+}
+async function descargar(p, nombre) { const [d] = await Promise.all([p.waitForEvent('download'), boton(p, nombre).click()]); return readFileSync(await d.path()); }
+
+const dron = { id: 'd1'.repeat(16), nombre: 'Aguilucho', modelo: 'Mavic3T' };
+const v = (n, carpeta, salida, segundos) => ({ id: String(n).padStart(32, '0'), carpeta, salida, segundos, dron });
+const lote = (vuelos, fallos = []) => JSON.stringify({ formato: 'libro-vuelo', version: 1, vuelos, fallos });
+const copiar = (p, t) => p.evaluate((x) => navigator.clipboard.writeText(x), t);
+
+const p = await telefono();
+await foto(p, '1-inicio');
+await estrenar(p); await foto(p, '2-vacio');
+
+// Ajustes
+await boton(p, 'Ajustes').click();
+await p.getByText('Mis datos y números de operador').click();
+await p.getByLabel('Nombre y apellidos').fill('Piloto de Prueba');
+await p.getByLabel('Licencia de piloto').fill('LIC-1');
+await p.getByLabel('Mi número de operador').fill('OP-PERSONAL');
+await p.getByLabel('Nombre del Servicio').fill('Agentes');
+await p.getByLabel('Número de operador del Servicio').fill('OP-SERVICIO');
+await foto(p, '3-ajustes');
+await boton(p, 'Guardar datos').click(); await p.getByText('Guardado', { exact: true }).waitFor();
+await p.getByText('Botón de AirData', { exact: true }).click();
+await boton(p, 'Copiar el botón').click(); await boton(p, 'Copiado').waitFor();
+assert.ok((await p.evaluate(() => navigator.clipboard.readText())).startsWith('javascript:'));
+
+// Pegar vuelos: dos salidas, una del Servicio y con un vuelo de segundos
+await boton(p, 'Libro').click();
+await copiar(p, 'cualquier cosa'); await boton(p, 'Pegar vuelos').click();
+await p.getByRole('alert').waitFor(); await boton(p, 'Volver al libro').click();
+await copiar(p, lote([v(1, '20300115 - Laguna Inventada*', '2030-01-15T09:38', 900), v(2, '20300115 - Laguna Inventada*', '2030-01-15T10:20', 1200), v(3, '20300115 - Laguna Inventada*', '2030-01-15T10:59', 4), v(4, '20300118 - Cerro Falso', '2030-01-18T17:05', 1500)]));
+await boton(p, 'Pegar vuelos').click();
+await p.getByRole('heading', { name: 'Revisar salida' }).waitFor();
+assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '', 'vacía el portapapeles');
+assert.equal(await p.getByLabel('Aterrizajes').inputValue(), '3', 'los vuelos de segundos cuentan');
+assert.equal(await p.getByLabel('Lugar').inputValue(), 'Laguna Inventada');
+assert.ok(await p.getByLabel('Agentes *').isChecked());
+await boton(p, 'Guardar en el libro').click(); await p.getByRole('alert').waitFor(); // falta el dron
+await p.getByLabel('Dron (categoría, marca, modelo)').fill('Multirrotor, Marca, Modelo');
+await p.getByLabel('Registro o número de serie').fill('SERIE-1');
+await foto(p, '4-revisar');
+await p.reload(); // cerrar a medias no pierde lo pendiente
+await p.getByLabel('Código de acceso').fill('000000'); await boton(p, 'Abrir').click(); await p.getByText('Código incorrecto').waitFor();
+await p.getByLabel('Código de acceso').fill('123456'); await boton(p, 'Abrir').click();
+await p.getByRole('heading', { name: 'Revisar salida' }).waitFor();
+await p.getByLabel('Dron (categoría, marca, modelo)').fill('Multirrotor, Marca, Modelo');
+await p.getByLabel('Registro o número de serie').fill('SERIE-1');
+await p.getByLabel('Actividad y condiciones').fill('Vuelo de prueba');
+await boton(p, 'Guardar en el libro').click();
+await p.getByText('Es la última.').waitFor();
+assert.equal(await p.getByLabel('Registro o número de serie').inputValue(), 'SERIE-1', 'recuerda el dron');
+await p.getByLabel('Actividad y condiciones').fill('Otra prueba');
+await boton(p, 'Guardar en el libro').click();
+await p.getByText('en 2 salidas').waitFor(); await foto(p, '5-libro');
+
+// Repetir el mismo lote no duplica
+await copiar(p, lote([v(1, '20300115 - Laguna Inventada*', '2030-01-15T09:38', 900), v(4, '20300118 - Cerro Falso', '2030-01-18T17:05', 1500)]));
+await boton(p, 'Pegar vuelos').click(); await p.getByText('No hay vuelos nuevos').waitFor();
+await p.getByText('en 2 salidas').waitFor();
+await p.locator('.opciones label', { hasText: 'Agentes' }).click(); await p.getByText('en 1 salida').waitFor();
+await p.locator('.opciones label', { hasText: 'Todo' }).click();
+
+// Excel
+await boton(p, 'Excel').click(); await foto(p, '6-excel');
+await boton(p, 'Preparar Excel').click();
+const xlsx = await descargar(p, 'Compartir Excel');
+const textos = strFromU8(unzipSync(new Uint8Array(xlsx))['xl/sharedStrings.xml']);
+for (const t of ['Laguna Inventada', 'Cerro Falso', 'OP-PERSONAL', 'OP-SERVICIO', 'SERIE-1']) assert.ok(textos.includes(t), t);
+
+// Copia
+await boton(p, 'Ajustes').click(); await p.getByText('Copia de seguridad', { exact: true }).click();
+await p.getByLabel('Contraseña de la copia (mínimo 8 caracteres)').fill('clave larga'); await p.getByLabel('Repite la contraseña').fill('clave larga');
+await boton(p, 'Preparar copia').click();
+const copia = await descargar(p, 'Guardar copia'); assert.ok(!copia.toString().includes('Laguna'));
+await boton(p, 'Ya la tengo guardada').click(); await p.getByText(/^Última copia/).waitFor();
+await boton(p, 'Bloquear ahora').click(); await p.getByLabel('Código de acceso').waitFor();
+assert.ok(!(await p.content()).includes('Laguna'), 'al bloquear no queda nada en pantalla');
+
+// Sin conexión
+await p.waitForFunction(() => navigator.serviceWorker.controller || navigator.serviceWorker.ready.then(() => true));
+await p.context().setOffline(true); await p.reload(); await p.getByLabel('Código de acceso').waitFor(); await p.context().setOffline(false);
+
+// Otro teléfono: cargar el Excel, y otro más: restaurar la copia
+const p2 = await telefono(); await estrenar(p2);
+await boton(p2, 'Cargar mi Excel').click();
+{ const [f] = await Promise.all([p2.waitForEvent('filechooser'), boton(p2, 'Elegir archivo Excel').click()]); await f.setFiles({ name: 'libro.xlsx', mimeType: 'application/octet-stream', buffer: xlsx }); }
+await p2.getByText('¿Cuáles fueron del Servicio?').waitFor(); await foto(p2, '7-operadores');
+assert.equal(await p2.locator('input[type=checkbox]:checked').count(), 1);
+await boton(p2, 'Guardar operadores').click(); await p2.getByText('en 2 salidas').waitFor();
+await p2.locator('.renglon').first().click(); await foto(p2, '8-editar');
+await boton(p2, 'Borrar del libro').click(); await p2.getByText('en 1 salida').waitFor();
+
+const p3 = await telefono();
+{ const [f] = await Promise.all([p3.waitForEvent('filechooser'), boton(p3, 'Ya tengo una copia de seguridad').click()]); await f.setFiles({ name: 'copia.json', mimeType: 'application/json', buffer: copia }); }
+await p3.getByLabel('Contraseña de la copia').fill('clave larga'); await boton(p3, 'Abrir la copia').click();
+await p3.getByLabel('Código (mínimo 6 caracteres)').fill('abcdef'); await p3.getByLabel('Repite el código').fill('abcdef');
+await boton(p3, 'Restaurar').click(); await p3.getByText('en 2 salidas').waitFor();
+
+assert.deepEqual(errores.filter((e) => !/ERR_INTERNET_DISCONNECTED/.test(e)), []); assert.deepEqual(fuera, [], 'no se conecta a ningún otro sitio');
+await b.close(); srv.close(); console.log('OK');

@@ -26,7 +26,11 @@ export interface Fila {
   operador: Operador | null;
   vuelos: Vuelo[];
   origen: 'airdata' | 'historico' | 'manual';
+  /** Algo que conviene comprobar; se quita al guardar la fila */
+  duda?: string;
 }
+/** Salida leída de AirData que espera el visto bueno del piloto */
+export interface Pendiente { fila: Fila; avisos: string[] }
 export interface Ajustes {
   nombre: string;
   direccion: string;
@@ -39,7 +43,7 @@ export interface Ajustes {
 }
 export interface Datos {
   filas: Fila[];
-  pendientes: Fila[];
+  pendientes: Pendiente[];
   ignorados: string[];
   ajustes: Ajustes;
   ultimaCopia: string | null;

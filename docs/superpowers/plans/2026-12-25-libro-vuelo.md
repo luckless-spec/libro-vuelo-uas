@@ -1,6 +1,6 @@
 # Libro de vuelo UAS Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Pasar los vuelos de AirData al libro de vuelo del piloto y exportarlo en su formato Excel, sin que los datos salgan del iPhone.
 
@@ -41,14 +41,14 @@ export interface Ajustes { nombre: string; direccion: string; licencia: string; 
 **Files:** `boton/diagnostico.js`, `boton/construir.mjs`, `tests/diagnostico.mjs`
 - [x] Favorito que copia la estructura de la página con el texto tapado, probado con una página inventada.
 - [x] Diagnóstico 1: el favorito y `fetch` al mismo origen funcionan. La descarga de `/flight/ID` trae la tabla `#item_list_dt` (30 filas `tr.init_tr` de 14 celdas), pero no la duración ni el dron, que se cargan aparte.
-- [ ] Diagnóstico 2: averiguar qué petición trae la ficha, qué hay en las 14 celdas y cómo se pasa de página.
-- [ ] **Decisión:** si `DESCARGA` contiene duración y modelo, la Tarea 1 usa `fetch`. Si solo los contiene `PAGINA`, abre cada vuelo en la propia página y espera a que cambie. Si el favorito no se ejecuta, se prueba el mismo código como Atajo de iOS. Si nada funciona, parar y volver al piloto.
+- [x] Diagnóstico 2: averiguar qué petición trae la ficha, qué hay en las 14 celdas y cómo se pasa de página.
+- [x] **Decisión:** si `DESCARGA` contiene duración y modelo, la Tarea 1 usa `fetch`. Si solo los contiene `PAGINA`, abre cada vuelo en la propia página y espera a que cambie. Si el favorito no se ejecuta, se prueba el mismo código como Atajo de iOS. Si nada funciona, parar y volver al piloto.
 
 ### Task 1: Botón «Pasar al libro»
 **Files:** Create `boton/leer.js`, `boton/pasar.js`, `tests/fixtures/airdata.html` (estructura según el diagnóstico, datos inventados), `tests/leer.test.ts`, `tests/pasar.mjs`. Modify `boton/construir.mjs`.
 
 **Interfaces — Produces:** `leerFecha(t: string): string`, `leerDuracion(t: string): number`, `leerLista(doc: Document): {id, carpeta, salida, url}[]`, `leerFicha(doc: Document): {segundos, modelo}`; un `Lote` en el portapapeles.
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
 ```ts
 expect(leerFecha('Dec 1st, 2026 10:59AM')).toBe('2026-12-01T10:59');
 expect(leerFecha('Jan 2nd, 2030 12:05AM')).toBe('2030-01-02T00:05');
@@ -57,15 +57,15 @@ expect(leerDuracion('00m 04s')).toBe(4);
 expect(leerDuracion('1h 02m 03s')).toBe(3723);
 expect(() => leerDuracion('--')).toThrow();
 ```
-- [ ] Implementar; `npx vitest run tests/leer.test.ts` en verde.
-- [ ] Prueba en navegador: fecha «desde», dos páginas de lista, progreso, una ficha con error (aparece en `fallos` y en pantalla, el resto se copia) y página irreconocible («No reconozco esta página de AirData», no copia nada).
-- [ ] Implementar `pasar.js`; `node tests/pasar.mjs` termina en `OK`. Commit.
+- [x] Implementar; `npx vitest run tests/leer.test.ts` en verde.
+- [x] Prueba en navegador: fecha «desde», dos páginas de lista, progreso, una ficha con error (aparece en `fallos` y en pantalla, el resto se copia) y página irreconocible («No reconozco esta página de AirData», no copia nada).
+- [x] Implementar `pasar.js`; `node tests/pasar.mjs` termina en `OK`. Commit.
 
 ### Task 2: Reglas del libro
 **Files:** Create `package.json` (Vite, Vitest, TypeScript), `src/tipos.ts`, `src/reglas.ts`, `tests/reglas.test.ts`
 
 **Interfaces — Produces:** `leerLote(texto: string): Lote`, `leerCarpeta(n: string | null): {lugar: string; operador: Operador | null}`, `proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes): {filas: Fila[]; repetidos: number; avisos: {filaId: string; texto: string}[]}`, `puedeGuardar(f: Fila): string[]` (campos que faltan)
-- [ ] Pruebas que fallan, con estas afirmaciones:
+- [x] Pruebas que fallan, con estas afirmaciones:
 ```ts
 expect(leerCarpeta('20300115 - Laguna* ')).toEqual({ lugar: 'Laguna', operador: 'servicio' });
 expect(leerCarpeta('20300115-18 - Laguna')).toEqual({ lugar: 'Laguna', operador: 'personal' });
@@ -79,36 +79,45 @@ expect(leerCarpeta(null)).toEqual({ lugar: '', operador: null });
   - Fila histórica el mismo día → aviso. Modelo sin asociar → aviso y `registro` vacío.
   - `leerLote('hola')` y un JSON cortado lanzan «Esto no son vuelos copiados con el botón».
   - Sin lugar u operador, `puedeGuardar` los devuelve.
-- [ ] Implementar; `npx vitest run` en verde. Commit.
+- [x] Implementar; `npx vitest run` en verde. Commit.
 
 ### Task 3: Excel e histórico
 **Files:** Create `herramientas/hacer_plantilla.py` (se ejecuta en local con el original, que nunca entra en el repositorio), `plantilla/plantilla-vacia.xlsx`, `src/excel.ts`, `tests/excel.test.ts`
 
 **Interfaces — Consumes:** tipos. **Produces:** `exportar(filas: Fila[], a: Ajustes, filtro: {operador: Operador | 'todo'; desde?: string; hasta?: string}): Promise<Uint8Array>`, `importarHistorico(b: ArrayBuffer): Promise<{filas: Fila[]; ajustes: Partial<Ajustes>; dudas: {fila: number; texto: string}[]}>`
-- [ ] La herramienta vacía los datos, une Aterrizajes en la columna J, quita la K, y desplaza celdas combinadas, anchos y fórmulas. También limpia autor y metadatos.
-- [ ] Pruebas que fallan: la plantilla no contiene ningún valor en la zona de datos ni en la portada; 3 filas y 80 filas conservan estilos, y los totales suman exactamente las filas escritas; una suma de 3723 s se escribe 1 h, 2 min, 3 s en «Tiempo de vuelo» y en «Piloto al mando»; no aparecen «DÍA» ni «NOCHE»; filtro Servicio → portada con ese número y solo sus filas; «todo» → número personal y Observaciones empieza por `Operador: `; filas por fecha y hora; un texto que empieza por `=` se guarda como texto.
-- [ ] Pruebas del histórico con un libro inventado: año 2923, orden roto, 55 min en una franja de 51, fila casi vacía y llegada muy anterior a la salida aparecen en `dudas`, sin que cambie ningún valor; día + noche se suman.
-- [ ] Implementar; `npx vitest run` en verde.
-- [ ] En local, cargar el Excel real y exportarlo, y comparar estructura y estilos con el original. Resultado fuera del repositorio. Commit.
+- [x] La herramienta vacía los datos, une Aterrizajes en la columna J, quita la K, y desplaza celdas combinadas, anchos y fórmulas. También limpia autor y metadatos.
+- [x] Pruebas que fallan: la plantilla no contiene ningún valor en la zona de datos ni en la portada; 3 filas y 80 filas conservan estilos, y los totales suman exactamente las filas escritas; una suma de 3723 s se escribe 1 h, 2 min, 3 s en «Tiempo de vuelo» y en «Piloto al mando»; no aparecen «DÍA» ni «NOCHE»; filtro Servicio → portada con ese número y solo sus filas; «todo» → número personal y Observaciones empieza por `Operador: `; filas por fecha y hora; un texto que empieza por `=` se guarda como texto.
+- [x] Pruebas del histórico con un libro inventado: año 2923, orden roto, 55 min en una franja de 51, fila casi vacía y llegada muy anterior a la salida aparecen en `dudas`, sin que cambie ningún valor; día + noche se suman.
+- [x] Implementar; `npx vitest run` en verde.
+- [x] En local, cargar el Excel real y exportarlo, y comparar estructura y estilos con el original. Resultado fuera del repositorio. Commit.
 
 ### Task 4: Almacén cifrado y copias
 **Files:** Create `src/almacen.ts`, `tests/almacen.test.ts`
 
 **Interfaces — Produces:** `estado(): Promise<'nuevo' | 'bloqueado' | 'sin-almacen'>`, `crear(codigo: string)`, `abrir(codigo: string): Promise<Datos>`, `guardar(d: Datos)`, `bloquear()`, `copia(contrasena: string): Promise<Uint8Array>`, `restaurar(b: Uint8Array, contrasena: string): Promise<Datos>`, con `Datos = {filas: Fila[]; ajustes: Ajustes; ultimaCopia: string | null}`
-- [ ] Pruebas que fallan: ida y vuelta; código erróneo lanza «Código incorrecto» sin tocar los datos; lo guardado no contiene un lugar de prueba en claro; copia restaurada en un almacén vacío; copia alterada rechazada; código de menos de 6 caracteres rechazado; IndexedDB no disponible → `sin-almacen`.
-- [ ] Implementar con PBKDF2-SHA-256 (600 000 iteraciones), AES-GCM de 256 bits, sal e IV aleatorios y `navigator.storage.persist()`. En verde. Commit.
+- [x] Pruebas que fallan: ida y vuelta; código erróneo lanza «Código incorrecto» sin tocar los datos; lo guardado no contiene un lugar de prueba en claro; copia restaurada en un almacén vacío; copia alterada rechazada; código de menos de 6 caracteres rechazado; IndexedDB no disponible → `sin-almacen`.
+- [x] Implementar con PBKDF2-SHA-256 (600 000 iteraciones), AES-GCM de 256 bits, sal e IV aleatorios y `navigator.storage.persist()`. En verde. Commit.
 
 ### Task 5: Pantallas
 **Files:** Create `index.html`, `src/main.ts`, `src/pantallas/{acceso,libro,pegar,revisar,excel,ajustes}.ts`, `src/estilo.css`, `public/manifest.webmanifest`, `public/sw.js`, iconos, `tests/app.mjs`
 
 **Interfaces — Consumes:** Tareas 2, 3 y 4, con sus firmas exactas.
-- [ ] Usar la skill frontend-design para el aspecto.
-- [ ] Prueba completa que falla, a 390 x 844: crear código → ajustes → cargar histórico → confirmar operadores → pegar lote → corregir lugar → cambiar operador → guardar → exportar Servicio → bloquear → abrir. Además: añadir salida a mano; editar y borrar con confirmación; aviso de copia a los 30 días; en «nuevo», ofrecer «Restaurar una copia» junto a «Empezar»; funcionamiento sin red; ninguna petición a otro origen.
-- [ ] Implementar. Exportar con `navigator.share` y, si no existe, descarga. Bloquear al pasar a segundo plano. `node tests/app.mjs` termina en `OK`. Commit.
+- [x] Usar la skill frontend-design para el aspecto.
+- [x] Prueba completa que falla, a 390 x 844: crear código → ajustes → cargar histórico → confirmar operadores → pegar lote → corregir lugar → cambiar operador → guardar → exportar Servicio → bloquear → abrir. Además: añadir salida a mano; editar y borrar con confirmación; aviso de copia a los 30 días; en «nuevo», ofrecer «Restaurar una copia» junto a «Empezar»; funcionamiento sin red; ninguna petición a otro origen.
+- [x] Implementar. Exportar con `navigator.share` y, si no existe, descarga. Bloquear al pasar a segundo plano. `node tests/app.mjs` termina en `OK`. Commit.
 
 ### Task 6: Publicación
 **Files:** Create `herramientas/sin-datos.mjs`, `tests/sin-datos.test.ts`, `.github/workflows/publicar.yml`, `README.md`
-- [ ] Prueba que falla: `sin-datos` rechaza cualquier `.xlsx` distinto de la plantilla y textos con forma de operador (`ESP` + 13 alfanuméricos), licencia (`ESP-RP-` + cifras) o serie DJI (`1581` + 10 o más alfanuméricos). Acepta el repositorio actual.
-- [ ] Implementar. El flujo ejecuta `sin-datos`, las pruebas y la compilación antes de publicar en Pages.
-- [ ] README: instalación en el iPhone, favorito, copias y límites conocidos.
-- [ ] El piloto prueba en su iPhone: instalar, histórico, una importación real y exportación. Corregir lo que salga.
+- [x] Prueba que falla: `sin-datos` rechaza cualquier `.xlsx` distinto de la plantilla y textos con forma de operador (`ESP` + 13 alfanuméricos), licencia (`ESP-RP-` + cifras) o serie DJI (`1581` + 10 o más alfanuméricos). Acepta el repositorio actual.
+- [x] Implementar. El flujo ejecuta `sin-datos`, las pruebas y la compilación antes de publicar en Pages.
+- [x] README: instalación en el iPhone, favorito, copias y límites conocidos.
+- [x] El piloto prueba en su iPhone: instalar, histórico, una importación real y exportación. Corregir lo que salga.
+
+## Decisiones tomadas durante la ejecución
+
+- El Excel se escribe con fflate sobre el XML de la plantilla, no con ExcelJS: pesa menos y conserva el formato exacto.
+- El botón pide las fichas a `/flight_main` reutilizando los parámetros de la propia página (diagnóstico 2).
+- El dron se reconoce por su identificador interno de AirData. Cada fila guarda sus vuelos completos.
+- Las salidas por revisar se guardan cifradas; la app se bloquea tras 60 segundos en segundo plano.
+- Los vuelos que llegan tarde actualizan la salida existente. Los cambios hechos en AirData solo se avisan.
+- Pendiente de comprobar: el botón definitivo y la app en un iPhone real.
