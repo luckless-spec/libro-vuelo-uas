@@ -40,7 +40,8 @@ export interface Ajustes { nombre: string; direccion: string; licencia: string; 
 ### Task 0: Diagnóstico (hecho; pendiente del resultado del piloto)
 **Files:** `boton/diagnostico.js`, `boton/construir.mjs`, `tests/diagnostico.mjs`
 - [x] Favorito que copia la estructura de la página con el texto tapado, probado con una página inventada.
-- [ ] El piloto lo ejecuta con un vuelo abierto y devuelve el resultado.
+- [x] Diagnóstico 1: el favorito y `fetch` al mismo origen funcionan. La descarga de `/flight/ID` trae la tabla `#item_list_dt` (30 filas `tr.init_tr` de 14 celdas), pero no la duración ni el dron, que se cargan aparte.
+- [ ] Diagnóstico 2: averiguar qué petición trae la ficha, qué hay en las 14 celdas y cómo se pasa de página.
 - [ ] **Decisión:** si `DESCARGA` contiene duración y modelo, la Tarea 1 usa `fetch`. Si solo los contiene `PAGINA`, abre cada vuelo en la propia página y espera a que cambie. Si el favorito no se ejecuta, se prueba el mismo código como Atajo de iOS. Si nada funciona, parar y volver al piloto.
 
 ### Task 1: Botón «Pasar al libro»
