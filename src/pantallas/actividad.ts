@@ -12,7 +12,7 @@ export function selectorActividad(f: Pick<Fila, 'actividad' | 'categoria' | 'ori
   const escrito = h('textarea', { rows: 2, value: otro ? f.actividad : '' });
   const cajaEscrito = campo('Escribe la actividad', escrito), actual = h('p', { clase: 'ayuda' });
   const cat = categoriaDe(f);
-  actual.textContent = `«${f.actividad}»${cat ? '' : '. No indica ninguna categoría, así que sus horas salen como «Sin categoría anotada».'}`;
+  actual.textContent = `«${f.actividad}»${f.categoria ? `. Cuenta en ${cat}.` : cat ? '' : '. No indica ninguna categoría, así que sus horas salen como «Sin categoría anotada».'}`;
   const mostrar = () => { cajaEscrito.hidden = s.value !== 'otro'; actual.hidden = s.value !== 'igual'; };
   s.addEventListener('change', mostrar); mostrar();
   return {

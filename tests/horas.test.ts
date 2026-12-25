@@ -21,6 +21,14 @@ describe('categoriaDe', () => {
   });
 });
 
+it('asignar una categoría manda sobre el texto antiguo, que no cambia, también en el Excel', async () => {
+  const f = [fila('1', { actividad: 'subcategorías A1 y A3', categoria: 'A3' }), fila('2', { actividad: 'Vuelo - VLOS', categoria: 'A3' })];
+  expect(resumir(f).categorias.find((c) => c.id === 'A3')!.salidas).toBe(2);
+  const h = leerCeldas(await exportar(plantilla, f, ajustesVacios(), { operador: 'todo' }));
+  expect([h[1].celdas.get('K5'), h[1].celdas.get('K6')].sort()).toEqual(['Vuelo - VLOS', 'subcategorías A1 y A3']);
+  expect([...h[2].celdas.values()].join()).not.toMatch(/sin separar|Sin categoría/);
+});
+
 const filas = [
   fila('1', { actividad: CATEGORIAS[0].texto }), fila('2', { dronTexto: 'multirrotor, DJI,  Mavic Air ', segundos: 60, actividad: 'Vuelo - VLOS' }),
   fila('3', { dronTexto: 'Multirrotor, DJI, Mavic 3 Thermal', segundos: 7200, actividad: 'subcategorías A1 y A3', operador: 'servicio' }), fila('4', { dronTexto: '', segundos: null, aterrizajes: null }),

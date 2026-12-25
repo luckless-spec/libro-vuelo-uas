@@ -31,12 +31,14 @@ export function nombreDron(texto: string): string {
 }
 
 export interface Suma { salidas: number; aterrizajes: number; segundos: number }
-export type Grupo = Suma & { nombre: string };
+export type Grupo = Suma & { id: string; nombre: string };
+/** Grupos de salidas antiguas cuya categoría no está clara */
+export const sinAclarar = (g: Grupo) => g.salidas > 0 && g.id !== 'otro' && !CATEGORIAS.some((c) => c.id === g.id);
 export function resumir(filas: Fila[]): { total: Suma; drones: Grupo[]; categorias: Grupo[] } {
   const vacia = (): Suma => ({ salidas: 0, aterrizajes: 0, segundos: 0 });
   const total = vacia(), drones = new Map<string, Grupo>();
-  const cat = new Map<string, Grupo>([...CATEGORIAS.map((c) => c.id), 'otro'].map((id) => [id, { nombre: nombreCategoria(id), ...vacia() }]));
-  const de = (m: Map<string, Grupo>, k: string, nombre: string) => { if (!m.has(k)) m.set(k, { nombre, ...vacia() }); return m.get(k)!; };
+  const cat = new Map<string, Grupo>([...CATEGORIAS.map((c) => c.id), 'otro'].map((id) => [id, { id, nombre: nombreCategoria(id), ...vacia() }]));
+  const de = (m: Map<string, Grupo>, k: string, nombre: string) => { if (!m.has(k)) m.set(k, { id: k, nombre, ...vacia() }); return m.get(k)!; };
   for (const f of filas) {
     const dron = nombreDron(f.dronTexto), id = categoriaDe(f);
     for (const s of [total, de(drones, dron.toLowerCase(), dron || 'Sin dron anotado'), de(cat, id, nombreCategoria(id))]) {
