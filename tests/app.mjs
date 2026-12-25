@@ -126,7 +126,14 @@ await copiar(p4, lote([{ ...v(8, '20300302 - Orilla', '2030-03-02T10:01', 1000),
 await boton(p4, 'Pegar vuelos').click(); await p4.getByText('ya está en tu libro').waitFor(); await foto(p4, '10-misma');
 await boton(p4, 'Es la misma, dejar el libro como está').click(); await p4.getByText('AirData llama a este dron «OTRO»').waitFor(); await foto(p4, '11-apodo');
 await p4.getByLabel('Qué dron es').selectOption({ index: 1 }); assert.equal(await p4.getByLabel('Registro o número de serie').inputValue(), 'S5');
-await boton(p4, 'Guardar en el libro').click(); await p4.getByText('en 2 salidas').waitFor(); await p4.context().close();
+await boton(p4, 'Guardar en el libro').click(); await p4.getByText('en 2 salidas').waitFor();
+// Guardar de una vez las que están claras
+await boton(p4, 'Ajustes').click(); await p4.getByText('Textos habituales').click(); await p4.getByLabel('Actividad y condiciones').selectOption('A3'); await boton(p4, 'Guardar textos').click(); await p4.getByText('Guardado', { exact: true }).waitFor(); await boton(p4, 'Libro').click();
+const w = (n, c, s) => ({ ...v(n, c, s, 700), dron: { id: 'y', nombre: 'OTRO', modelo: '' } });
+await copiar(p4, lote([w(20, '20300401 - Uno', '2030-04-01T10:00'), w(21, '20300402 - Dos*', '2030-04-02T10:00'), w(22, '20300403 - Tres', '2030-04-03T10:00'), w(23, null, '2030-04-04T10:00')]));
+await boton(p4, 'Pegar vuelos').click(); await boton(p4, 'Guardar de una vez las 3 que están claras').click(); await p4.getByText('Otra necesita').waitFor(); await foto(p4, '12-claras');
+await p4.getByLabel(/^Tres/).uncheck(); await boton(p4, 'Guardar las marcadas').click(); await p4.getByText('Quedan 2.').waitFor();
+await boton(p4, 'Libro').click(); await p4.getByText('en 4 salidas').waitFor(); await p4.context().close();
 
 // Horas por dron y por categoría
 assert.match(await p.locator('.renglon').first().innerText(), /Marca Modelo/, 'cada salida enseña su dron');

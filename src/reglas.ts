@@ -1,5 +1,5 @@
 import { nombreDron } from './horas';
-import type { Ajustes, DronVuelo, Fila, Lote, Operador, Vuelo } from './tipos';
+import type { Ajustes, Datos, DronVuelo, Fila, Lote, Operador, Vuelo } from './tipos';
 
 export function leerCarpeta(nombre: string | null): { lugar: string; operador: Operador | null } {
   if (nombre === null || !nombre.trim()) return { lugar: '', operador: null };
@@ -157,4 +157,42 @@ export function duracion(seg: number | null): string {
   if (seg === null) return 'sin tiempo';
   const { h, m, s } = hms(seg);
   return [h && `${h} h`, (m || h) && `${m} min`, !h && s && `${s} s`].filter(Boolean).join(' ') || '0 s';
+}
+
+/** Recuerda cómo se escribe en el libro el dron de esta salida */
+export function aprender(d: Datos, f: Fila, texto: string, registro: string): void {
+  const dv = f.vuelos[0]?.dron, conocido = d.ajustes.drones.find((x) => x.id === dv?.id);
+  if (conocido) conocido.registro ||= registro;
+  else if (dv && texto) d.ajustes.drones.push({ id: dv.id, modelo: dv.nombre || dv.modelo, texto, registro });
+}
+export const quitarPendientes = (d: Datos, f: Fila): void => {
+  const ids = new Set(f.vuelos.map((v) => v.id));
+  d.pendientes = d.pendientes.filter((v) => !ids.has(v.id)); delete d.borradores[f.id];
+};
+
+export interface Clara { fila: Fila; misma?: Fila }
+/** Salidas por revisar que no necesitan ninguna decisión: o ya están igual en el libro, o son nuevas y completas */
+export function claras(datos: Datos): Clara[] {
+  const ver = (d: Datos) => proponer(d.pendientes, d.filas, d.ajustes, d.ignorados);
+  const libre = (f: Fila) => !datos.borradores[f.id] && !datos.avisos.some((x) => x.includes(fechaCorta(f.fecha)));
+  const r = ver(datos), usos = new Map<string, number>();
+  for (const m of Object.values(r.misma)) usos.set(m.id, (usos.get(m.id) ?? 0) + 1);
+  const enlaces = r.filas.filter((f) => {
+    const m = r.misma[f.id];
+    return m && libre(f) && usos.get(m.id) === 1 && !m.duda && m.aterrizajes === f.aterrizajes && m.segundos !== null && Math.abs(m.segundos - f.segundos!) <= 120 &&
+      Math.abs(minutos(m.salida) - minutos(f.salida)) <= 5 && Math.abs(minutos(m.llegada) - minutos(f.llegada)) <= 5 && !!m.dronTexto && nombreDron(m.dronTexto) === nombreDron(f.dronTexto);
+  }).map((fila) => ({ fila, misma: r.misma[fila.id] }));
+  // Los enlaces enseñan qué dron es cada apodo, y con eso otras salidas quedan completas
+  const d = structuredClone(datos);
+  for (const e of enlaces) aprender(d, e.fila, e.misma.dronTexto, e.misma.registro);
+  const q = ver(d);
+  const nuevas = q.filas.filter((f) => libre(f) && !q.misma[f.id] && !q.desconocidos[f.id] && !q.avisos.some((x) => x.filaId === f.id) && !puedeGuardar(f).length && f.actividad.trim());
+  return [...enlaces, ...nuevas.map((fila) => ({ fila }))].sort((x, y) => x.fila.fecha.localeCompare(y.fila.fecha));
+}
+export function anotarClaras(d: Datos, lista: Clara[]): void {
+  for (const { fila, misma } of lista) {
+    d.filas = misma ? enlazar(d.filas, misma.id, fila, false) : aplicar(d.filas, fila);
+    aprender(d, fila, misma?.dronTexto ?? fila.dronTexto, misma?.registro ?? fila.registro);
+    quitarPendientes(d, fila);
+  }
 }
