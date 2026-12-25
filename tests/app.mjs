@@ -87,11 +87,12 @@ await p.getByLabel('Código de acceso').fill('123456'); await boton(p, 'Abrir').
 await p.getByRole('heading', { name: 'Revisar salida' }).waitFor();
 await p.getByLabel('Dron (categoría, marca, modelo)').fill('Multirrotor, Marca, Modelo');
 await p.getByLabel('Registro o número de serie').fill('SERIE-1');
-await p.getByLabel('Actividad y condiciones').fill('Vuelo de prueba');
+await p.getByLabel('Actividad y condiciones').selectOption({ label: 'Categoría Específica - STS-01' });
 await boton(p, 'Guardar en el libro').click();
 await p.getByText('Es la última.').waitFor();
 assert.equal(await p.getByLabel('Registro o número de serie').inputValue(), 'SERIE-1', 'recuerda el dron');
-await p.getByLabel('Actividad y condiciones').fill('Otra prueba');
+await p.getByLabel('Actividad y condiciones').selectOption('otro'); await boton(p, 'Guardar en el libro').click(); await p.getByText('la actividad de «Otro»').waitFor();
+await p.getByLabel('Escribe la actividad').fill('Otra prueba');
 await boton(p, 'Guardar en el libro').click();
 await p.getByText('en 2 salidas').waitFor(); await foto(p, '5-libro');
 
@@ -115,6 +116,11 @@ await p.getByLabel('Observaciones', { exact: true }).fill('A medias'); await sal
 await salir(p, 61000); await p.getByLabel('Código de acceso').fill('123456'); await boton(p, 'Abrir').click();
 await p.getByText('He recuperado').waitFor(); assert.equal(await p.getByLabel('Observaciones', { exact: true }).inputValue(), 'A medias');
 await boton(p, 'Guardar en el libro').click(); await p.getByText('en 2 salidas').waitFor(); assert.match(await p.locator('main').innerText(), /Cerro Corregido[\s\S]*2 aterrizajes/);
+
+// Horas por dron y por categoría
+assert.match(await p.locator('.renglon').first().innerText(), /Marca Modelo/, 'cada salida enseña su dron');
+await boton(p, 'Horas').click(); await foto(p, '9-horas');
+{ const t = await p.locator('main').innerText(); assert.match(t, /Marca Modelo\s+1 h 10 min/); assert.match(t, /STS-01\s+35 min 4 s/); assert.match(t, /SORA\s+0 h/); assert.match(t, /Otro\s+35 min/); }
 
 // Excel
 await boton(p, 'Excel').click(); await foto(p, '6-excel');

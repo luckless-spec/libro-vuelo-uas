@@ -22,6 +22,8 @@ export interface Fila {
   aterrizajes: number | null;
   segundos: number | null;
   actividad: string;
+  /** Categoría elegida en el selector; si falta, se deduce del texto de actividad */
+  categoria?: string;
   observaciones: string;
   operador: Operador | null;
   vuelos: Vuelo[];
@@ -39,6 +41,7 @@ export interface Ajustes {
   nombreServicio: string;
   drones: Dron[];
   actividad: string;
+  categoria?: string;
   observaciones: string;
 }
 export interface Datos {

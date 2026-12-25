@@ -2,9 +2,10 @@ import { app } from '../app';
 import { aplicar, duracion, fechaCorta, hms, puedeGuardar } from '../reglas';
 import type { Dron, Fila } from '../tipos';
 import { avisar, boton, campo, h, hoy, opciones } from '../ui';
+import { selectorActividad } from './actividad';
 import { franja } from './libro';
 
-const distintos = (k: 'lugar' | 'actividad' | 'observaciones') => [...new Set([...app.datos.filas].reverse().map((f) => f[k].trim()).filter(Boolean))];
+const distintos = (k: 'lugar' | 'observaciones') => [...new Set([...app.datos.filas].reverse().map((f) => f[k].trim()).filter(Boolean))];
 function dronesConocidos(): Pick<Dron, 'texto' | 'registro'>[] {
   const m = new Map<string, Pick<Dron, 'texto' | 'registro'>>();
   for (const x of [...app.datos.ajustes.drones, ...[...app.datos.filas].reverse().map((f) => ({ texto: f.dronTexto, registro: f.registro }))])
@@ -18,19 +19,18 @@ function formulario(inicial: Fila, clave: string) {
   const recuperado = previo?.base === base;
   const f: Fila = structuredClone(recuperado ? previo.fila : inicial);
   const texto = (k: 'lugar' | 'dronTexto' | 'registro', extra = {}) => h('input', { type: 'text', value: f[k], ...extra });
-  const area = (k: 'actividad' | 'observaciones') => h('textarea', { rows: 3, value: f[k] });
   const lugares = h('datalist', { id: 'lugares' }, distintos('lugar').map((v) => h('option', { value: v })));
   const lugar = texto('lugar', { list: 'lugares', autocomplete: 'off' }), dron = texto('dronTexto'), registro = texto('registro', { autocapitalize: 'characters', autocomplete: 'off' });
   const fecha = h('input', { type: 'date', value: f.fecha }), salida = h('input', { type: 'time', value: f.salida }), llegada = h('input', { type: 'time', value: f.llegada });
   const t = f.segundos === null ? null : hms(f.segundos);
   const num = (v: number | null | undefined) => h('input', { type: 'number', inputmode: 'numeric', min: '0', step: '1', value: v ?? '' });
   const hh = num(t?.h), mm = num(t?.m), ss = num(t?.s), ater = num(f.aterrizajes);
-  const actividad = area('actividad'), observaciones = area('observaciones');
-  const anteriores = (k: 'actividad' | 'observaciones', destino: HTMLTextAreaElement) => {
-    const l = distintos(k);
+  const actividad = selectorActividad(f), observaciones = h('textarea', { rows: 3, value: f.observaciones });
+  const anteriores = () => {
+    const l = distintos('observaciones');
     if (!l.length) return null;
-    const s = h('select', { 'aria-label': `${k === 'actividad' ? 'Actividades' : 'Observaciones'} anteriores` }, h('option', { value: '' }, 'Usar un texto anterior…'), l.map((v) => h('option', { value: v }, v)));
-    s.addEventListener('change', () => { if (s.value) destino.value = s.value; s.value = ''; });
+    const s = h('select', { 'aria-label': 'Observaciones anteriores' }, h('option', { value: '' }, 'Usar un texto anterior…'), l.map((v) => h('option', { value: v }, v)));
+    s.addEventListener('change', () => { if (s.value) observaciones.value = s.value; s.value = ''; });
     return s;
   };
   const conocidos = dronesConocidos();
@@ -41,20 +41,20 @@ function formulario(inicial: Fila, clave: string) {
   const nodo = h('div', { clase: 'hoja' },
     opciones('Operador', [['personal', 'Personal'], ['servicio', `${app.datos.ajustes.nombreServicio} *`]], f.operador, (v) => { f.operador = v; }),
     campo('Lugar', lugar), lugares,
-    boton('Es una misión, pasarlo a Actividad', () => {
+    boton('Es una misión, pasarlo a Observaciones', () => {
       if (!lugar.value.trim()) return;
-      actividad.value = [lugar.value.trim(), actividad.value.trim()].filter(Boolean).join(' - '); lugar.value = ''; lugar.focus();
+      observaciones.value = [`Misión: ${lugar.value.trim()}.`, observaciones.value.trim()].filter(Boolean).join(' '); lugar.value = ''; lugar.focus();
     }, 'enlace'),
     h('div', { clase: 'tres' }, campo('Fecha', fecha), campo('Salida', salida), campo('Llegada', llegada)),
     h('fieldset', { clase: 'duracion' }, h('legend', {}, 'Tiempo de vuelo'), h('div', { clase: 'tres' }, campo('Horas', hh), campo('Minutos', mm), campo('Segundos', ss))),
     campo('Aterrizajes', ater),
     campo('Dron (categoría, marca, modelo)', dron), conocidos.length > 0 && elegir, campo('Registro o número de serie', registro),
-    campo('Actividad y condiciones', actividad), anteriores('actividad', actividad), campo('Observaciones', observaciones), anteriores('observaciones', observaciones));
+    actividad.nodo, campo('Observaciones', observaciones), anteriores());
   const leer = (): Fila => {
     const p = [entero(hh), entero(mm), entero(ss)];
-    const { duda: _d, ...resto } = f;
+    const { duda: _d, categoria: _c, ...resto } = f;
     return { ...resto, lugar: lugar.value.trim(), fecha: fecha.value, salida: salida.value.slice(0, 5), llegada: llegada.value.slice(0, 5), dronTexto: dron.value.trim(), registro: registro.value.trim(),
-      segundos: p.every((x) => x === null) ? null : (p[0] ?? 0) * 3600 + (p[1] ?? 0) * 60 + (p[2] ?? 0), aterrizajes: entero(ater), actividad: actividad.value.trim(), observaciones: observaciones.value.trim() };
+      segundos: p.every((x) => x === null) ? null : (p[0] ?? 0) * 3600 + (p[1] ?? 0) * 60 + (p[2] ?? 0), aterrizajes: entero(ater), ...actividad.leer(), observaciones: observaciones.value.trim() };
   };
   if (recuperado) nodo.prepend(h('p', { clase: 'nota' }, 'He recuperado lo que habías escrito sin guardar.'));
   // Lo escrito se guarda cifrado al dejar la pantalla o la app, por si se bloquea
@@ -72,6 +72,7 @@ function formulario(inicial: Fila, clave: string) {
 }
 function comprobar(f: Fila): Fila {
   const falta = puedeGuardar(f);
+  if (f.categoria === 'otro' && !f.actividad) falta.push('la actividad de «Otro»');
   if (falta.length) throw new Error(`Falta: ${falta.join(', ')}.`);
   return f;
 }
@@ -117,7 +118,7 @@ export function editar(): HTMLElement {
   const previa = app.datos.filas.find((f) => f.id === app.fila);
   const a = app.datos.ajustes;
   const clave = previa ? `editar-${previa.id}` : 'nueva';
-  const base: Fila = previa ?? { id: '', fecha: hoy(), lugar: '', salida: '', llegada: '', dronTexto: '', registro: '', aterrizajes: null, segundos: null, actividad: a.actividad, observaciones: a.observaciones, operador: null, vuelos: [], origen: 'manual' };
+  const base: Fila = previa ?? { id: '', fecha: hoy(), lugar: '', salida: '', llegada: '', dronTexto: '', registro: '', aterrizajes: null, segundos: null, actividad: a.actividad, ...(a.categoria && { categoria: a.categoria }), observaciones: a.observaciones, operador: null, vuelos: [], origen: 'manual' };
   const form = formulario(base, clave);
   return h('main', {}, h('h1', {}, previa ? 'Editar salida' : 'Añadir salida'), previa && previa.vuelos.length > 0 && h('div', { clase: 'ficha' }, franja(previa)), previa?.duda && h('p', { clase: 'nota' }, previa.duda), form.nodo,
     boton(previa ? 'Guardar cambios' : 'Guardar en el libro', async () => {

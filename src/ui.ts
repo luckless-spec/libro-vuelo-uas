@@ -60,3 +60,19 @@ export function entregar(archivo: File, rotulo: string): HTMLButtonElement {
   }, 'principal');
 }
 export const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+const TRAZOS: Record<string, string> = {
+  libro: 'M5 4.5h11.5a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h11.5M9 8.5h5.5M9 12h3.5',
+  horas: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17M12 7.5V12l3 2',
+  editar: 'M12 5v14M5 12h14',
+  excel: 'M4.5 5h15v14h-15zM4.5 9.7h15M4.5 14.3h15M10 5v14',
+  ajustes: 'M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9M15 5.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M9 14.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4',
+};
+export function icono(nombre: string): SVGElement {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', TRAZOS[nombre] ?? '');
+  s.append(p);
+  return s;
+}
+/** '13 h 59 min' con las unidades en pequeño */
+export const reloj = (texto: string) => h('span', { clase: 'reloj' }, texto.split(' ').map((x) => (/^\d+$/.test(x) ? h('b', {}, x) : h('small', {}, x))));

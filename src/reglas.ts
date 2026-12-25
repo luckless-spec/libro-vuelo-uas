@@ -82,7 +82,7 @@ export function proponer(vuelos: Vuelo[], libro: Fila[], a: Ajustes, ignorados: 
     const d = a.drones.find((x) => x.id === vs[0].dron.id);
     const f: Fila = {
       id: 'a-' + [...vs].sort((x, y) => x.salida.localeCompare(y.salida))[0].id, ...calcular(vs), lugar, operador,
-      dronTexto: d?.texto ?? '', registro: d?.registro ?? '', actividad: a.actividad, observaciones: a.observaciones, origen: 'airdata',
+      dronTexto: d?.texto ?? '', registro: d?.registro ?? '', actividad: a.actividad, ...(a.categoria && { categoria: a.categoria }), observaciones: a.observaciones, origen: 'airdata',
     };
     if (!d) avisos.push({ filaId: f.id, texto: `Es la primera vez que aparece el dron ${[vs[0].dron.modelo, vs[0].dron.nombre && `«${vs[0].dron.nombre}»`].filter(Boolean).join(' ')}. Indica cómo se escribe en el libro y lo recordaré.` });
     else if (!d.registro) avisos.push({ filaId: f.id, texto: 'Este dron no tiene anotado su registro o número de serie.' });

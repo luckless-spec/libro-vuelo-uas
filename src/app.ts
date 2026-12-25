@@ -2,7 +2,7 @@ import { Almacen } from './almacen';
 import { proponer } from './reglas';
 import { datosVacios, type Datos } from './tipos';
 
-export type Pantalla = 'acceso' | 'libro' | 'pegar' | 'revisar' | 'editar' | 'operadores' | 'excel' | 'ajustes';
+export type Pantalla = 'acceso' | 'libro' | 'horas' | 'pegar' | 'revisar' | 'editar' | 'operadores' | 'excel' | 'ajustes';
 /** El libro se bloqueó mientras se esperaba: no hay que mostrar nada más */
 export class Bloqueado extends Error { override name = 'Bloqueado'; constructor() { super('El libro está bloqueado.'); } }
 

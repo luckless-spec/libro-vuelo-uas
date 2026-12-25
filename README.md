@@ -29,6 +29,8 @@ El control reconoce formas conocidas, no nombres ni lugares, y actúa cuando el 
 
 Cada carpeta de AirData es una salida. Si su nombre termina en `*`, se propone el número de operador del Servicio; si no, el personal. Se puede cambiar siempre.
 
+La pantalla Horas suma el tiempo por modelo de dron y por categoría; el Excel lleva esas mismas cifras en la hoja «Resumen de horas».
+
 El botón solo lee. Funciona con el plan gratuito y depende de cómo es hoy la web de AirData: si cambia, avisará de que no la reconoce y habrá que actualizarlo.
 
 ## Para desarrollar

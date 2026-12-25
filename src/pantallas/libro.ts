@@ -1,7 +1,8 @@
 import { app } from '../app';
 import { duracion, fechaCorta, leerLote, ordenar, proponer } from '../reglas';
+import { categoriaDe, nombreDron, resumir } from '../horas';
 import type { Fila } from '../tipos';
-import { avisar, boton, h, hoy, opciones } from '../ui';
+import { avisar, boton, h, hoy, opciones, reloj } from '../ui';
 
 const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Franja de la salida con cada vuelo en su sitio */
@@ -46,33 +47,50 @@ export function pantallaPegar(): HTMLElement {
     boton('Continuar', () => recibir(t.value), 'principal'), boton('Volver al libro', () => app.ir('libro')));
 }
 
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+export const filtroOperador = () => opciones('Operador', [['todo', 'Todo'], ['personal', 'Personal'], ['servicio', `${app.datos.ajustes.nombreServicio} *`]], app.filtro, (v) => { app.filtro = v; app.pintar(); });
+export const filtradas = () => ordenar(app.datos.filas).filter((f) => app.filtro === 'todo' || f.operador === app.filtro);
+/** Total de horas del filtro actual */
+export function total(ver: Fila[]): HTMLElement {
+  const { total: t } = resumir(ver);
+  return h('section', { clase: 'total' }, h('p', {}, 'Tiempo de vuelo'), reloj(t.segundos < 60 ? duracion(t.segundos) : duracion(t.segundos - (t.segundos % 60))),
+    h('p', {}, `en ${t.salidas} ${t.salidas === 1 ? 'salida' : 'salidas'} y ${aterrizajes(t.aterrizajes)}`));
+}
+function renglon(f: Fila): HTMLElement {
+  const d = f.fecha ? new Date(f.fecha + 'T12:00:00Z') : null, cat = categoriaDe(f);
+  return h('li', {}, h('button', { type: 'button', clase: 'renglon', onclick: () => app.ir('editar', f.id) },
+    h('span', { clase: 'dia' }, d ? [h('b', {}, f.fecha.slice(8)), h('small', {}, DIAS[d.getUTCDay()])] : h('small', {}, 'Sin fecha')),
+    h('span', { clase: 'datos' },
+      h('span', { clase: 'lugar' }, f.lugar || 'Sin lugar', marca(f)),
+      h('span', { clase: 'dron' }, nombreDron(f.dronTexto) || 'Sin dron anotado'),
+      f.vuelos.length > 0 ? franja(f) : f.salida && h('span', { clase: 'franja' }, `${f.salida} a ${f.llegada}`),
+      f.duda && h('span', { clase: 'duda' }, f.duda)),
+    h('span', { clase: 'tiempo' }, h('b', {}, duracion(f.segundos)), h('small', {}, aterrizajes(f.aterrizajes)), cat && h('span', { clase: 'categoria' }, cat === 'otro' ? 'Otro' : cat))));
+}
+
 export function libro(): HTMLElement {
-  const d = app.datos, m = h('main');
-  const ver = ordenar(d.filas).filter((f) => app.filtro === 'todo' || f.operador === app.filtro).reverse();
-  const seg = ver.reduce((s, f) => s + (f.segundos ?? 0), 0);
-  m.append(h('header', { clase: 'resumen' }, h('h1', {}, 'Libro de vuelo'),
-    d.filas.length > 0 && h('p', {}, h('strong', {}, duracion(seg)), ` en ${ver.length} ${ver.length === 1 ? 'salida' : 'salidas'}`)));
+  const d = app.datos, m = h('main'), ver = filtradas();
+  m.append(h('h1', {}, 'Libro de vuelo'));
   if (d.avisos.length) m.append(h('div', { clase: 'nota' }, d.avisos.map((x) => h('p', {}, x)), boton('Entendido', async () => { await app.cambiar((e) => { e.avisos = []; }); app.pintar(); })));
+  if (d.filas.length) m.append(filtroOperador(), total(ver));
   const porRevisar = app.propuestas().filas.length;
   if (porRevisar) m.append(h('div', { clase: 'llamada' }, h('p', {}, porRevisar === 1 ? 'Tienes 1 salida por revisar.' : `Tienes ${porRevisar} salidas por revisar.`), boton('Revisar', () => app.ir('revisar'), 'principal')));
+  m.append(boton('Pegar vuelos', pegar, porRevisar ? '' : 'principal'));
   const dias = d.ultimaCopia ? (Date.parse(hoy()) - Date.parse(d.ultimaCopia)) / 86400000 : Infinity;
   if (d.filas.length && dias > 30) m.append(h('div', { clase: 'llamada suave' }, h('p', {}, d.ultimaCopia ? `Tu última copia de seguridad es del ${fechaCorta(d.ultimaCopia)}.` : 'Aún no tienes copia de seguridad.'), boton('Hacer copia', () => { app.seccion = 'copia'; app.ir('ajustes'); })));
-  m.append(boton('Pegar vuelos', pegar, porRevisar ? '' : 'principal'));
   if (!d.filas.length) {
-    m.append(h('div', { clase: 'vacio' }, h('h2', {}, 'Tu libro está vacío'), h('p', {}, 'Empieza cargando el Excel que ya tienes. Después instala el botón de AirData para traer los vuelos nuevos.'),
+    m.append(h('div', { clase: 'hoja' }, h('h2', {}, 'Tu libro está vacío'), h('p', {}, 'Empieza cargando el Excel que ya tienes. Después instala el botón de AirData para traer los vuelos nuevos.'),
       boton('Cargar mi Excel', () => { app.seccion = 'historico'; app.ir('ajustes'); }), boton('Instalar el botón de AirData', () => { app.seccion = 'boton'; app.ir('ajustes'); })));
     return m;
   }
-  m.append(opciones('Operador', [['todo', 'Todo'], ['personal', 'Personal'], ['servicio', `${d.ajustes.nombreServicio} *`]], app.filtro, (v) => { app.filtro = v; app.pintar(); }));
-  let ano = '';
-  let lista = h('ul', { clase: 'renglones' });
-  for (const f of ver) {
-    const a = f.fecha.slice(0, 4) || ano || 'Sin fecha';
-    if (a !== ano) { ano = a; lista = h('ul', { clase: 'renglones' }); m.append(h('h2', { clase: 'ano' }, a), lista); }
-    lista.append(h('li', {}, h('button', { type: 'button', clase: 'renglon', onclick: () => app.ir('editar', f.id) },
-      h('span', { clase: 'dia' }, f.fecha ? fechaCorta(f.fecha).slice(0, 5) : 'Sin fecha'),
-      h('span', { clase: 'datos' }, h('span', { clase: 'lugar' }, f.lugar || 'Sin lugar', marca(f)), franja(f), f.duda && h('span', { clase: 'duda' }, f.duda)),
-      h('span', { clase: 'tiempo' }, duracion(f.segundos), h('small', {}, aterrizajes(f.aterrizajes))))));
+  // Una fila sin fecha acompaña a la anterior del libro
+  const meses = new Map<string, Fila[]>();
+  let mes = '';
+  for (const f of ver) { mes = f.fecha.slice(0, 7) || mes; meses.set(mes, [...(meses.get(mes) ?? []), f]); }
+  for (const [k, fs] of [...meses].reverse()) {
+    m.append(h('section', { clase: 'mes' }, h('header', {}, h('h2', {}, k ? `${MESES[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}` : 'Sin fecha'), h('span', {}, duracion(resumir(fs).total.segundos))),
+      h('ul', { clase: 'renglones' }, [...fs].reverse().map(renglon))));
   }
   if (!ver.length) m.append(h('p', {}, 'No hay salidas con este operador.'));
   return m;

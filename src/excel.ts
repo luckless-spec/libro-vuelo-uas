@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { resumir, type Grupo } from './horas';
 import { fechaCorta, hms, ordenar } from './reglas';
 import type { Ajustes, Fila, Operador } from './tipos';
 
@@ -77,11 +78,47 @@ export async function exportar(plantilla: Uint8Array, todas: Fila[], a: Ajustes,
   const portada: Record<string, string> = { B4: a.nombre, B7: a.numeros[filtro.operador === 'servicio' ? 'servicio' : 'personal'], B8: a.licencia, B10: a.direccion };
   const h1 = strFromU8(z['xl/worksheets/sheet1.xml']).replace(/<c r="(B4|B7|B8|B10)" s="(\d+)"\/>/g, (_t, ref, s) => celda(ref, s, portada[ref]));
 
+  hojaResumen(z, filas, filtro, a, texto);
   z['xl/worksheets/sheet1.xml'] = strToU8(h1);
   z['xl/worksheets/sheet2.xml'] = strToU8(h2);
   textos = textos.replace('</sst>', () => nuevos.join('') + '</sst>');
   z['xl/sharedStrings.xml'] = strToU8(textos);
   return zipSync(z);
+}
+
+/** Tercera hoja: horas por modelo de dron y por categoría, de las mismas salidas que el registro */
+function hojaResumen(z: Record<string, Uint8Array>, filas: Fila[], filtro: Filtro, a: Ajustes, texto: (s: string) => number): void {
+  const cambiar = (ruta: string, de: string, por: string) => { z[ruta] = strToU8(strFromU8(z[ruta]).replace(de, () => por)); };
+  // Estilos nuevos a partir de los tipos de letra, rellenos y bordes de la plantilla
+  const estilos = strFromU8(z['xl/styles.xml']), base = Number(/<cellXfs count="(\d+)"/.exec(estilos)![1]);
+  const xf = (letra: number, relleno: number, borde: number, formato: number, lado: string) => `<xf borderId="${borde}" fillId="${relleno}" fontId="${letra}" numFmtId="${formato}" xfId="0" applyAlignment="1" applyBorder="1" applyFill="1" applyFont="1" applyNumberFormat="1"><alignment horizontal="${lado}" vertical="center"/></xf>`;
+  // 46 = [h]:mm:ss, 2 = 0.00
+  const nuevos = [xf(7, 3, 43, 0, 'center'), xf(4, 0, 43, 0, 'left'), xf(4, 0, 43, 0, 'center'), xf(4, 0, 43, 46, 'center'), xf(4, 0, 43, 2, 'center'), xf(5, 5, 43, 0, 'left'), xf(5, 5, 43, 0, 'center'), xf(5, 5, 43, 46, 'center'), xf(5, 5, 43, 2, 'center'), xf(5, 0, 0, 0, 'left')];
+  z['xl/styles.xml'] = strToU8(estilos.replace(/<cellXfs count="\d+"/, `<cellXfs count="${base + nuevos.length}"`).replace('</cellXfs>', nuevos.join('') + '</cellXfs>'));
+  const [CAB, NOMBRE, NUM, TIEMPO, HORAS, T_NOMBRE, T_NUM, T_TIEMPO, T_HORAS, TITULO] = nuevos.map((_, i) => base + i);
+
+  let r = 0, xmlFilas = '';
+  const t = (c: string, s: number, v: string) => `<c r="${c}${r}" s="${s}" t="s"><v>${texto(v)}</v></c>`;
+  const n = (c: string, s: number, v: number, f = '') => `<c r="${c}${r}" s="${s}">${f && `<f>${f}</f>`}<v>${v}</v></c>`;
+  const poner = (...celdas: (() => string)[]) => { r++; xmlFilas += `<row r="${r}" ht="18" customHeight="1">${celdas.map((c) => c()).join('')}</row>`; };
+  const quien = filtro.operador === 'todo' ? 'todos los operadores' : filtro.operador === 'personal' ? `operador ${a.numeros.personal || 'personal'}` : `operador ${a.numeros.servicio || a.nombreServicio}`;
+  const cuando = [filtro.desde && `desde el ${fechaCorta(filtro.desde)}`, filtro.hasta && `hasta el ${fechaCorta(filtro.hasta)}`].filter(Boolean).join(' ');
+  const { drones, categorias, total } = resumir(filas);
+  poner(() => t('A', TITULO, `RESUMEN DE HORAS DE VUELO: ${quien}${cuando && ', ' + cuando}`));
+  const tabla = (titulo: string, grupos: Grupo[]) => {
+    r++;
+    poner(...['A', 'B', 'C', 'D', 'E'].map((c, i) => () => t(c, CAB, [titulo, 'SALIDAS', 'ATERRIZAJES', 'TIEMPO (h:mm:ss)', 'HORAS'][i])));
+    const ini = r + 1;
+    for (const g of grupos) poner(() => t('A', NOMBRE, g.nombre), () => n('B', NUM, g.salidas), () => n('C', NUM, g.aterrizajes), () => n('D', TIEMPO, g.segundos / 86400), () => n('E', HORAS, g.segundos / 3600));
+    const suma = (c: string) => (grupos.length ? `SUM(${c}${ini}:${c}${ini + grupos.length - 1})` : '');
+    poner(() => t('A', T_NOMBRE, 'TOTAL'), () => n('B', T_NUM, total.salidas, suma('B')), () => n('C', T_NUM, total.aterrizajes, suma('C')), () => n('D', T_TIEMPO, total.segundos / 86400, suma('D')), () => n('E', T_HORAS, total.segundos / 3600, suma('E')));
+  };
+  tabla('MODELO DE DRON', drones);
+  tabla('CATEGORÍA', categorias);
+  z['xl/worksheets/sheet3.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="58" customWidth="1"/><col min="2" max="3" width="15" customWidth="1"/><col min="4" max="4" width="20" customWidth="1"/><col min="5" max="5" width="12" customWidth="1"/></cols><sheetData>${xmlFilas}</sheetData><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`);
+  cambiar('xl/workbook.xml', '</sheets>', '<sheet state="visible" name="Resumen de horas" sheetId="3" r:id="rId6"/></sheets>');
+  cambiar('xl/_rels/workbook.xml.rels', '</Relationships>', '<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/></Relationships>');
+  cambiar('[Content_Types].xml', '</Types>', '<Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" PartName="/xl/worksheets/sheet3.xml"/></Types>');
 }
 
 /** Valores de cada hoja de un .xlsx, sin fórmulas ni formatos */

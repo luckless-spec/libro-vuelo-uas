@@ -3,6 +3,7 @@ import { app } from '../app';
 import textoBoton from '../boton.txt?raw';
 import { importarHistorico, juntarHistorico } from '../excel';
 import { duracion, fechaCorta, ordenar } from '../reglas';
+import { selectorActividad } from './actividad';
 import type { Fila } from '../tipos';
 import { avisar, boton, campo, elegirArchivo, entregar, h, hoy } from '../ui';
 
@@ -45,9 +46,9 @@ export function ajustes(): HTMLElement {
       app.seccion = 'datos'; guardado();
     }, 'principal'));
 
-  const act = h('textarea', { rows: 3, value: a.actividad }), obs = h('textarea', { rows: 3, value: a.observaciones });
-  seccion('textos', 'Textos habituales', h('p', {}, 'Se proponen en cada salida nueva.'), campo('Actividad y condiciones', act), campo('Observaciones', obs),
-    boton('Guardar textos', async () => { await app.cambiar((d) => { d.ajustes.actividad = act.value.trim(); d.ajustes.observaciones = obs.value.trim(); }); app.seccion = 'textos'; guardado(); }, 'principal'));
+  const act = selectorActividad({ actividad: a.actividad, categoria: a.categoria, origen: 'historico' }), obs = h('textarea', { rows: 3, value: a.observaciones });
+  seccion('textos', 'Textos habituales', h('p', {}, 'Se proponen en cada salida nueva.'), act.nodo, campo('Observaciones', obs),
+    boton('Guardar textos', async () => { await app.cambiar((d) => { const x = act.leer(); d.ajustes.actividad = x.actividad; d.ajustes.categoria = x.categoria; d.ajustes.observaciones = obs.value.trim(); }); app.seccion = 'textos'; guardado(); }, 'principal'));
 
   const drones = a.drones.map((x) => ({ x, t: caja(x.texto), r: caja(x.registro, { autocapitalize: 'characters' }) }));
   seccion('drones', 'Drones', h('p', {}, drones.length ? 'Así se escriben en el libro los drones que llegan de AirData. Cambiarlo no toca las salidas ya guardadas.' : 'Aparecerán aquí cuando guardes tus primeros vuelos de AirData.'),
