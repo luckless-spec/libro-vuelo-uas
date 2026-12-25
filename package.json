@@ -1,0 +1,1 @@
+{"name":"libro-vuelo-uas","private":true,"type":"module","scripts":{"boton":"node boton/construir.mjs","test:diagnostico":"node tests/diagnostico.mjs"},"devDependencies":{"esbuild":"^0.25.0"}}

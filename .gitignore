@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.xlsx
+!plantilla/plantilla-vacia.xlsx
+.claude/
+.cache/
+.npm/
+.config/
