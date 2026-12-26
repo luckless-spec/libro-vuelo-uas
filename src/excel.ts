@@ -26,9 +26,32 @@ export function filtrar(filas: Fila[], f: Filtro): Fila[] {
   });
 }
 
+const FONDO_SERVICIO = 'FFF8DCE9';
+const sinMarca = (lugar: string) => lugar.replace(/\s*\*\s*$/, '');
+/** Copia de cada estilo con el fondo del Servicio, y un estilo de leyenda para cada operador */
+function estilosServicio(z: Record<string, Uint8Array>): { servicio: (estilo: string) => string; leyenda: [number, number] } {
+  const e = xml(z['xl/styles.xml']), xfs = e.getElementsByTagName('cellXfs')[0], fills = e.getElementsByTagName('fills')[0];
+  const n = xfs.children.length, relleno = String(fills.children.length);
+  const f = fills.children[3].cloneNode(true) as Element; // relleno liso de la plantilla
+  for (const c of ['fgColor', 'bgColor']) f.getElementsByTagName(c)[0].setAttribute('rgb', FONDO_SERVICIO);
+  fills.append(f); fills.setAttribute('count', String(fills.children.length));
+  for (const x of [...xfs.children]) {
+    const y = x.cloneNode(true) as Element;
+    y.setAttribute('fillId', relleno); y.setAttribute('applyFill', '1'); xfs.append(y);
+  }
+  for (const fondo of ['0', relleno]) {
+    const y = xfs.children[0].cloneNode(true) as Element;
+    y.setAttribute('fontId', '5'); y.setAttribute('fillId', fondo); y.setAttribute('applyFill', '1'); xfs.append(y);
+  }
+  xfs.setAttribute('count', String(xfs.children.length));
+  z['xl/styles.xml'] = strToU8(new XMLSerializer().serializeToString(e));
+  return { servicio: (s) => String(Number(s) + n), leyenda: [2 * n, 2 * n + 1] };
+}
+
 export async function exportar(plantilla: Uint8Array, todas: Fila[], a: Ajustes, filtro: Filtro): Promise<Uint8Array> {
   const z = unzipSync(plantilla);
   const filas = filtrar(todas, filtro);
+  const ambos = filtro.operador === 'todo', estilos = ambos ? estilosServicio(z) : null;
   let textos = strFromU8(z['xl/sharedStrings.xml']);
   let n = (textos.match(/<si>/g) ?? []).length;
   const nuevos: string[] = [];
@@ -59,8 +82,10 @@ export async function exportar(plantilla: Uint8Array, todas: Fila[], a: Ajustes,
     if (t) { suma.h += t.h; suma.m += t.m; suma.s += t.s; }
     suma.a += f?.aterrizajes ?? 0;
     const marca = f && filtro.operador === 'todo' && f.operador ? `Operador: ${a.numeros[f.operador] || 'sin número'} (${f.operador === 'personal' ? 'Personal' : a.nombreServicio || 'Servicio'}). ` : '';
-    cuerpo += rellenar(modelo.get(i === 0 ? 5 : i === total - 1 ? 7 : 6)!, r, f ? {
-      A: diaReal(f.fecha) ? serie(f.fecha) : null, B: f.lugar, C: f.salida ? fraccion(f.salida) : null, D: f.llegada ? fraccion(f.llegada) : null,
+    const deServicio = f?.operador === 'servicio' && estilos;
+    const base = modelo.get(i === 0 ? 5 : i === total - 1 ? 7 : 6)!;
+    cuerpo += rellenar(deServicio ? base.replace(/(<c [^>]*?s=")(\d+)/g, (_t, x, s) => x + deServicio.servicio(s)) : base, r, f ? {
+      A: diaReal(f.fecha) ? serie(f.fecha) : null, B: deServicio ? `${sinMarca(f.lugar)} *` : f.lugar, C: f.salida ? fraccion(f.salida) : null, D: f.llegada ? fraccion(f.llegada) : null,
       E: f.dronTexto, F: f.registro, G: t?.h, H: t?.m, I: t?.s, J: f.aterrizajes, K: f.actividad, L: t?.h, M: t?.m, N: t?.s, U: marca + f.observaciones,
     } : {});
   }
@@ -72,6 +97,11 @@ export async function exportar(plantilla: Uint8Array, todas: Fila[], a: Ajustes,
     rellenar(modelo.get(10)!, pie + 2, { G: suma.h + suma.m / 60 + suma.s / 3600 }, { G: `(H${pie}/60)+(I${pie}/3600)+G${pie}` }),
     rellenar(modelo.get(11)!, pie + 3, {}), rellenar(modelo.get(12)!, pie + 4, {}),
   ].join('');
+  if (estilos) {
+    const [normal, color] = estilos.leyenda.map(String);
+    modelo.set(1, `<row r="1">${celda('A1', normal, `Sin marca: operador personal (${a.numeros.personal || 'sin número'})`)}</row>`);
+    modelo.set(2, `<row r="2">${celda('A2', color, `* En color: ${a.nombreServicio || 'Servicio'} (${a.numeros.servicio || 'sin número'})`)}${celda('B2', color)}</row>`);
+  }
   const cabecera = [1, 2, 3, 4].map((i) => modelo.get(i)).join('');
   h2 = h2.replace(/<sheetData>.*<\/sheetData>/s, () => `<sheetData>${cabecera}${cuerpo}${final}</sheetData>`).replace('U8:U12', `U${pie}:U${pie + 4}`);
 
@@ -113,6 +143,9 @@ function hojaResumen(z: Record<string, Uint8Array>, filas: Fila[], filtro: Filtr
     const suma = (c: string) => (grupos.length ? `SUM(${c}${ini}:${c}${ini + grupos.length - 1})` : '');
     poner(() => t('A', T_NOMBRE, 'TOTAL'), () => n('B', T_NUM, total.salidas, suma('B')), () => n('C', T_NUM, total.aterrizajes, suma('C')), () => n('D', T_TIEMPO, total.segundos / 86400, suma('D')), () => n('E', T_HORAS, total.segundos / 3600, suma('E')));
   };
+  if (filtro.operador === 'todo') tabla('OPERADOR', (['personal', 'servicio'] as const).map((id) => ({
+    id, nombre: id === 'personal' ? `Personal (${a.numeros.personal || 'sin número'})` : `${a.nombreServicio || 'Servicio'} (${a.numeros.servicio || 'sin número'}) *`, ...resumir(filas.filter((f) => f.operador === id)).total,
+  })));
   tabla('MODELO DE DRON', drones);
   tabla('CATEGORÍA', categorias);
   z['xl/worksheets/sheet3.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="58" customWidth="1"/><col min="2" max="3" width="15" customWidth="1"/><col min="4" max="4" width="20" customWidth="1"/><col min="5" max="5" width="12" customWidth="1"/></cols><sheetData>${xmlFilas}</sheetData><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`);
@@ -178,7 +211,7 @@ export async function importarHistorico(b: Uint8Array): Promise<Historico> {
       actividad: s(cAct), observaciones: s(cObs), operador: 'personal', vuelos: [], origen: 'historico',
     };
     const marca = /^Operador: .*? \((.+?)\)\. ?/.exec(f.observaciones);
-    if (marca) { f.operador = marca[1] === 'Personal' ? 'personal' : 'servicio'; f.observaciones = f.observaciones.slice(marca[0].length); }
+    if (marca) { f.operador = marca[1] === 'Personal' ? 'personal' : 'servicio'; f.observaciones = f.observaciones.slice(marca[0].length); if (f.operador === 'servicio') f.lugar = sinMarca(f.lugar); }
     // El id sale del contenido original, no de su posición: así volver a cargar el libro no duplica
     const contenido = `h-${L.slice(0, 22).map((c) => v(c) ?? '').join('|')}`, veces = (vistas.get(contenido) ?? 0) + 1;
     vistas.set(contenido, veces); f.id = `${contenido}#${veces}`;

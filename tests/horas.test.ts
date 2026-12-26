@@ -50,7 +50,7 @@ it('el Excel lleva una hoja con esas horas, sin tocar las otras dos ni la import
   expect([c.get('B' + n), c.get('C' + n), c.get('D' + n), c.get('E' + n)]).toEqual([1, 2, 7200 / 86400, 2]);
   expect(c.get('E' + busca('Categoría Específica - SORA'))).toBe(0);
   const x = unzipSync(b), s3 = strFromU8(x['xl/worksheets/sheet3.xml']);
-  expect(s3.match(/<f>SUM/g)).toHaveLength(8);
+  expect(s3.match(/<f>SUM/g)).toHaveLength(12);
   for (const f of ['[Content_Types].xml', 'xl/workbook.xml', 'xl/styles.xml', 'xl/worksheets/sheet3.xml']) expect(new DOMParser().parseFromString(strFromU8(x[f]), 'application/xml').querySelector('parsererror')).toBeNull();
   const st = new DOMParser().parseFromString(strFromU8(x['xl/styles.xml']), 'application/xml').querySelector('cellXfs')!;
   expect(st.children.length).toBe(Number(st.getAttribute('count')));
