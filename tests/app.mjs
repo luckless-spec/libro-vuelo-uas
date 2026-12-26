@@ -110,6 +110,7 @@ await copiar(p, lote([v(5, '20300118 - Cerro Falso', '2030-01-18T18:00', 600)], 
 await boton(p, 'Pegar vuelos').click(); await p.getByText('de una salida ya guardada').waitFor(); await abrirRevision(p);
 await boton(p, 'Dejarlo para luego').click(); await boton(p, 'Libro').click(); await p.getByText('AirData no responde').waitFor();
 await boton(p, 'Entendido').click(); await p.getByText('AirData no responde').waitFor({ state: 'detached' });
+assert.deepEqual(await p.locator('.renglon').evaluateAll((r) => r.map((x) => x.querySelectorAll('.barra i').length)), [1, 3], 'la barra enseña cada vuelo de la salida');
 await p.locator('.renglon').first().click(); await foto(p, '14-abierta'); await boton(p, 'Corregir esta salida').click(); await p.getByLabel('Lugar').fill('Cerro Corregido'); await boton(p, 'Guardar cambios').click();
 await boton(p, 'Excel').click(); await p.getByText('Hay 1 salida por revisar').waitFor(); await boton(p, 'Libro').click();
 await boton(p, 'Revisar').click(); await abrirRevision(p); assert.equal(await p.getByLabel('Lugar').inputValue(), 'Cerro Corregido');

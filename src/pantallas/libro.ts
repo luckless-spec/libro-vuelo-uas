@@ -10,7 +10,7 @@ const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 /** Franja de la salida con cada vuelo en su sitio */
 export function franja(f: Fila): HTMLElement | null {
   if (!f.salida || !f.llegada) return null;
-  if (!f.vuelos.length) return h('p', { clase: 'horario' }, `${f.salida} a ${f.llegada}`);
+  if (!f.vuelos.length) return h('span', { clase: 'horario' }, `${f.salida} a ${f.llegada}`);
   const ini = min(f.salida), total = Math.max(1, (min(f.llegada) - ini + 1440) % 1440);
   const barra = h('span', { clase: 'barra', 'aria-hidden': 'true' }, f.vuelos.map((v) => {
     const b = h('i');
@@ -103,22 +103,22 @@ function cabecera(ver: Fila[]): HTMLElement {
 function detalle(f: Fila): HTMLElement {
   const dato = (k: string, x: string | false | null | undefined) => (x ? [h('dt', {}, k), h('dd', {}, x)] : []);
   const cat = categoriaDe(f);
-  return h('div', { clase: 'detalle' }, franja(f), f.duda && h('p', { clase: 'duda' }, f.duda), h('dl', {},
+  return h('div', { clase: 'detalle' }, f.duda && h('p', { clase: 'duda' }, f.duda), h('dl', {},
     dato(f.vuelos.length === 1 ? 'Vuelo' : 'Vuelos', f.vuelos.length > 0 && [...f.vuelos].sort((a, b) => a.salida.localeCompare(b.salida)).map((v) => duracion(v.segundos)).join(', ')),
     dato('Aterrizajes', f.aterrizajes === null ? '' : String(f.aterrizajes)), dato('Operador', f.operador === 'servicio' ? app.datos.ajustes.nombreServicio : 'Personal'),
     dato('Actividad', f.actividad), dato('Categoría', !f.actividad.includes(cat) && cat !== 'otro' && cat), dato('Registro', f.registro), dato('Notas', f.observaciones)),
     boton('Corregir esta salida', () => { app.volverA = f.id; app.ir('editar', f.id); }, 'borde'));
 }
-function renglon(f: Fila, max: number): HTMLElement {
+function renglon(f: Fila): HTMLElement {
   const d = f.fecha ? new Date(f.fecha + 'T12:00:00Z') : null, cat = categoriaDe(f), abierta = app.abierta === f.id;
   return h('li', { id: `f-${f.id}` }, h('button', { type: 'button', clase: 'renglon', 'aria-expanded': String(abierta), onclick: () => { app.abierta = abierta ? '' : f.id; pintarLista(); (document.getElementById(`f-${f.id}`)?.firstChild as HTMLElement | null)?.focus({ preventScroll: true }); } },
     h('span', { clase: 'dia' }, d ? [h('b', {}, String(Number(f.fecha.slice(8)))), h('small', {}, DIAS[d.getUTCDay()])] : h('small', {}, 'Sin fecha')),
     h('span', { clase: 'datos' }, h('span', { clase: 'lugar' }, f.lugar || 'Sin lugar', marca(f)), h('small', {}, nombreDron(f.dronTexto) || 'Sin dron anotado'), f.duda && !abierta && h('span', { clase: 'duda' }, 'Tiene algo que comprobar')),
     h('span', { clase: 'tiempo' }, h('b', {}, duracion(f.segundos)), cat && h('small', {}, cat === 'otro' ? 'Otro' : cat)),
-    reparto(f.operador === 'servicio' ? 0 : f.segundos ?? 0, f.operador === 'servicio' ? f.segundos ?? 0 : 0, max)), abierta && detalle(f));
+    franja(f)), abierta && detalle(f));
 }
 function lista(ver: Fila[]): HTMLElement {
-  const caja = h('div', { id: 'lista' }), max = Math.max(1, ...app.datos.filas.map((f) => f.segundos ?? 0));
+  const caja = h('div', { id: 'lista' });
   if (!ver.length) {
     caja.append(h('p', { clase: 'vacio' }, 'No hay salidas con estos filtros.'), boton('Quitar los filtros', () => { app.vista = vistaVacia(); app.filtro = 'todo'; return repintar(''); }, 'borde'));
     return caja;
@@ -130,7 +130,7 @@ function lista(ver: Fila[]): HTMLElement {
   for (const [k, fs] of [...meses].reverse()) {
     const m = MESES[Number(k.slice(5)) - 1];
     caja.append(h('section', { clase: 'mes' }, h('header', {}, h('h2', {}, k ? `${m[0].toUpperCase()}${m.slice(1)} ${k.slice(0, 4)}` : 'Sin fecha'), h('span', {}, duracion(resumir(fs).total.segundos))),
-      h('ul', {}, [...fs].reverse().map((f) => renglon(f, max)))));
+      h('ul', {}, [...fs].reverse().map((f) => renglon(f)))));
   }
   return caja;
 }
