@@ -5,7 +5,7 @@ import { importarHistorico, juntarHistorico } from '../excel';
 import { duracion, fechaCorta, ordenar } from '../reglas';
 import { selectorActividad } from './actividad';
 import type { Fila } from '../tipos';
-import { avisar, boton, campo, elegirArchivo, entregar, h, hoy } from '../ui';
+import { avisar, boton, campo, elegirArchivo, entregar, h, hoy, pagina } from '../ui';
 
 export async function cargarExcel(b: Uint8Array): Promise<void> {
   const r = await importarHistorico(b);
@@ -24,8 +24,8 @@ export async function cargarExcel(b: Uint8Array): Promise<void> {
 export function operadores(): HTMLElement {
   const marcas = ordenar(app.datos.filas).filter((f) => f.origen === 'historico').map((f) => ({ f, c: h('input', { type: 'checkbox', checked: f.operador === 'servicio' }) }));
   const s = app.datos.ajustes.nombreServicio;
-  return h('main', {}, h('h1', {}, '¿Cuáles fueron del Servicio?'), h('p', {}, `Tu Excel no lo indica. Marca las salidas que hiciste con el número de operador de ${s}; el resto quedan como personales.`),
-    h('ul', { clase: 'renglones' }, marcas.map(({ f, c }) => h('li', {}, h('label', { clase: 'renglon' }, c, h('span', { clase: 'datos' }, h('span', { clase: 'lugar' }, f.lugar || 'Sin lugar'), h('small', {}, `${fechaCorta(f.fecha)}, ${duracion(f.segundos)}`)))))),
+  return pagina('¿Cuáles fueron del Servicio?', [], h('p', {}, `Tu Excel no lo indica. Marca las salidas que hiciste con el número de operador de ${s}; el resto quedan como personales.`),
+    h('ul', { clase: 'marcar' }, marcas.map(({ f, c }) => h('li', {}, h('label', {}, c, h('span', { clase: 'datos' }, h('span', { clase: 'lugar' }, f.lugar || 'Sin lugar'), h('small', {}, `${fechaCorta(f.fecha)}, ${duracion(f.segundos)}`)))))),
     boton('Guardar operadores', async () => {
       await app.cambiar((d) => { for (const { f, c } of marcas) d.filas.find((x) => x.id === f.id)!.operador = c.checked ? 'servicio' : 'personal'; });
       app.ir('libro'); avisar('Operadores guardados');
@@ -33,8 +33,8 @@ export function operadores(): HTMLElement {
 }
 
 export function ajustes(): HTMLElement {
-  const a = app.datos.ajustes, m = h('main', {}, h('h1', {}, 'Ajustes'));
-  const seccion = (id: string, titulo: string, ...hijos: Parameters<typeof h>[2][]) => m.append(h('details', { open: app.seccion === id, clase: 'seccion', id: 's-' + id }, h('summary', {}, titulo), h('div', {}, ...hijos)));
+  const a = app.datos.ajustes, cuerpo: HTMLElement[] = [];
+  const seccion = (id: string, titulo: string, ...hijos: Parameters<typeof h>[2][]) => cuerpo.push(h('details', { open: app.seccion === id, clase: 'seccion', id: 's-' + id }, h('summary', {}, titulo), h('div', {}, ...hijos)));
   const caja = (v: string, extra = {}) => h('input', { type: 'text', value: v, autocomplete: 'off', ...extra });
   const guardado = () => { app.pintar(); avisar('Guardado'); };
 
@@ -78,6 +78,5 @@ export function ajustes(): HTMLElement {
     if (n1.value !== n2.value) throw new Error('Los dos códigos no coinciden.');
     await app.cambiarCodigo(n1.value); app.seccion = ''; guardado();
   }, 'principal'));
-  m.append(boton('Bloquear ahora', () => app.bloquear()));
-  return m;
+  return pagina('Ajustes', [], h('div', { clase: 'secciones' }, cuerpo), boton('Bloquear ahora', () => app.bloquear(), 'borde'));
 }

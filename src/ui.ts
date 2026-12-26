@@ -63,8 +63,8 @@ export const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${St
 
 const TRAZOS: Record<string, string> = {
   libro: 'M5 4.5h11.5a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h11.5M9 8.5h5.5M9 12h3.5',
-  horas: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17M12 7.5V12l3 2',
-  editar: 'M12 5v14M5 12h14',
+  horas: 'M5.5 20v-8M12 20V4.5M18.5 20v-5.5',
+  traer: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15',
   excel: 'M4.5 5h15v14h-15zM4.5 9.7h15M4.5 14.3h15M10 5v14',
   ajustes: 'M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9M15 5.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4M9 14.5a2 2 0 1 0 0 4a2 2 0 0 0 0-4',
 };
@@ -74,5 +74,8 @@ export function icono(nombre: string): SVGElement {
   s.append(p);
   return s;
 }
+/** Pantalla con su cabecera de cielo y el contenido debajo */
+export const pagina = (titulo: string, cabecera: (Hijo | Hijo[])[], ...cuerpo: (Hijo | Hijo[])[]) =>
+  h('main', {}, h('header', { clase: 'cielo' }, h('h1', {}, titulo), ...cabecera), h('div', { clase: 'cuerpo' }, ...cuerpo));
 /** '13 h 59 min' con las unidades en pequeño */
 export const reloj = (texto: string) => h('span', { clase: 'reloj' }, texto.split(' ').map((x) => (/^\d+$/.test(x) ? h('b', {}, x) : h('small', {}, x))));

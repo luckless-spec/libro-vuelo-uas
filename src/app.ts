@@ -1,8 +1,9 @@
 import { Almacen } from './almacen';
+import { vistaVacia } from './filtros';
 import { proponer } from './reglas';
 import { datosVacios, type Datos } from './tipos';
 
-export type Pantalla = 'acceso' | 'libro' | 'horas' | 'pegar' | 'revisar' | 'claras' | 'editar' | 'operadores' | 'excel' | 'ajustes';
+export type Pantalla = 'acceso' | 'libro' | 'horas' | 'pegar' | 'traer' | 'revisar' | 'editar' | 'operadores' | 'excel' | 'ajustes';
 /** El libro se bloqueó mientras se esperaba: no hay que mostrar nada más */
 export class Bloqueado extends Error { override name = 'Bloqueado'; constructor() { super('El libro está bloqueado.'); } }
 
@@ -16,8 +17,10 @@ export const app = {
   /** id de la fila en edición; null si es nueva */
   fila: null as string | null,
   filtro: 'todo' as 'todo' | 'personal' | 'servicio',
+  /** Filtros del libro, salida desplegada y salida a la que volver después de corregirla */
+  vista: vistaVacia(), abierta: '', volverA: '',
   seccion: '' as string,
-  pintar: () => {},
+  pintar: (): void | Promise<void> => {},
   /** Guarda ya lo escrito en el formulario abierto */
   volcar: null as (() => void) | null,
   /** Salidas propuestas con los vuelos sin revisar, siempre sobre el libro actual */
@@ -55,6 +58,7 @@ export const app = {
     if (!abierto) return;
     app.volcar?.(); app.volcar = null;
     abierto = false;
+    app.vista = vistaVacia(); app.abierta = app.volverA = ''; app.filtro = 'todo';
     void app.enCola(async () => { app.almacen.bloquear(); app.datos = datosVacios(); });
     app.ir('acceso');
   },

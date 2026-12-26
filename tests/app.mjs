@@ -18,7 +18,7 @@ async function telefono() {
   const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true, locale: 'es-ES' });
   await c.addInitScript(() => { navigator.canShare = undefined; const real = Date.now.bind(Date); window.__salto = 0; Date.now = () => real() + window.__salto; });
   c.on('request', (r) => { if (!r.url().startsWith(url) && !r.url().startsWith('blob:')) fuera.push(r.url()); });
-  const p = await c.newPage();
+  const p = await c.newPage(); p.setDefaultTimeout(8000);
   p.on('pageerror', (e) => errores.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error') errores.push(m.text()); });
   p.dialogos = []; p.on('dialog', (d) => { p.dialogos.push(d.message()); d.accept(); });
@@ -29,7 +29,7 @@ const foto = async (p, n) => {
   if (process.env.FOTO) await p.screenshot({ path: `${process.env.FOTO}/app-${n}.png`, fullPage: true });
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n}: no se sale de la pantalla`);
 };
-const boton = (p, n) => p.getByRole('button', { name: n, exact: true });
+const boton = (p, n) => p.getByRole('button', n === 'Traer' ? { name: /^Traer/ } : { name: n, exact: true });
 async function estrenar(p) {
   await p.getByLabel('Código (mínimo 6 caracteres)').fill('123456');
   await p.getByLabel('Repite el código').fill('123456');
@@ -69,10 +69,12 @@ assert.ok((await p.evaluate(() => navigator.clipboard.readText())).startsWith('j
 // Pegar vuelos: dos salidas, una del Servicio y con un vuelo de segundos
 await boton(p, 'Libro').click();
 await copiar(p, 'cualquier cosa'); await boton(p, 'Pegar vuelos').click();
-await p.getByRole('alert').waitFor(); await boton(p, 'Volver al libro').click();
+await p.getByRole('alert').waitFor(); await boton(p, 'Volver').click();
 await copiar(p, lote([v(1, '20300115 - Laguna Inventada*', '2030-01-15T09:38', 900), v(2, '20300115 - Laguna Inventada*', '2030-01-15T10:20', 1200), v(3, '20300115 - Laguna Inventada*', '2030-01-15T10:59', 4), v(4, '20300118 - Cerro Falso', '2030-01-18T17:05', 1500)]));
 await boton(p, 'Pegar vuelos').click();
-await p.getByRole('heading', { name: 'Revisar salida' }).waitFor();
+await p.getByText('0 de 2 están listas').waitFor(); await foto(p, '13-traer');
+const abrirRevision = (q, n = 0) => q.locator('.nuevas').getByRole('button', { name: 'Revisar', exact: true }).nth(n).click();
+await abrirRevision(p); await p.getByRole('heading', { name: 'Revisar salida' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '', 'vacía el portapapeles');
 assert.equal(await p.getByLabel('Aterrizajes').inputValue(), '3', 'los vuelos de segundos cuentan');
 assert.equal(await p.getByLabel('Lugar').inputValue(), 'Laguna Inventada');
@@ -84,12 +86,12 @@ await foto(p, '4-revisar');
 await p.reload(); // cerrar a medias no pierde lo pendiente
 await p.getByLabel('Código de acceso').fill('000000'); await boton(p, 'Abrir').click(); await p.getByText('Código incorrecto').waitFor();
 await p.getByLabel('Código de acceso').fill('123456'); await boton(p, 'Abrir').click();
-await p.getByRole('heading', { name: 'Revisar salida' }).waitFor();
+await abrirRevision(p);
 await p.getByLabel('Dron (categoría, marca, modelo)').fill('Multirrotor, Marca, Modelo');
 await p.getByLabel('Registro o número de serie').fill('SERIE-1');
 await p.getByLabel('Actividad y condiciones').selectOption({ label: 'Categoría Específica - STS-01' });
 await boton(p, 'Guardar en el libro').click();
-await p.getByText('Es la última.').waitFor();
+await p.getByText(/^. de 1 est/).waitFor(); await abrirRevision(p);
 assert.equal(await p.getByLabel('Registro o número de serie').inputValue(), 'SERIE-1', 'recuerda el dron');
 await p.getByLabel('Actividad y condiciones').selectOption('otro'); await boton(p, 'Guardar en el libro').click(); await p.getByText('la actividad de «Otro»').waitFor();
 await p.getByLabel('Escribe la actividad').fill('Otra prueba');
@@ -105,40 +107,58 @@ await p.locator('.opciones label', { hasText: 'Todo' }).click();
 
 // Un vuelo tardío pendiente no pisa lo que se corrija después en el libro
 await copiar(p, lote([v(5, '20300118 - Cerro Falso', '2030-01-18T18:00', 600)], ['16/01/2030 10:00: AirData no responde']));
-await boton(p, 'Pegar vuelos').click(); await p.getByText('de una salida ya guardada').waitFor();
-await boton(p, 'Dejarlo para luego').click(); await p.getByText('AirData no responde').waitFor();
+await boton(p, 'Pegar vuelos').click(); await p.getByText('de una salida ya guardada').waitFor(); await abrirRevision(p);
+await boton(p, 'Dejarlo para luego').click(); await boton(p, 'Libro').click(); await p.getByText('AirData no responde').waitFor();
 await boton(p, 'Entendido').click(); await p.getByText('AirData no responde').waitFor({ state: 'detached' });
-await p.locator('.renglon').first().click(); await p.getByLabel('Lugar').fill('Cerro Corregido'); await boton(p, 'Guardar cambios').click();
+await p.locator('.renglon').first().click(); await foto(p, '14-abierta'); await boton(p, 'Corregir esta salida').click(); await p.getByLabel('Lugar').fill('Cerro Corregido'); await boton(p, 'Guardar cambios').click();
 await boton(p, 'Excel').click(); await p.getByText('Hay 1 salida por revisar').waitFor(); await boton(p, 'Libro').click();
-await boton(p, 'Revisar').click(); assert.equal(await p.getByLabel('Lugar').inputValue(), 'Cerro Corregido');
+await boton(p, 'Revisar').click(); await abrirRevision(p); assert.equal(await p.getByLabel('Lugar').inputValue(), 'Cerro Corregido');
 // Lo escrito sin guardar sobrevive al bloqueo
 await p.getByLabel('Observaciones', { exact: true }).fill('A medias'); await salir(p, 5000); assert.ok(await boton(p, 'Guardar en el libro').isVisible(), 'una salida corta no bloquea');
 await salir(p, 61000); await p.getByLabel('Código de acceso').fill('123456'); await boton(p, 'Abrir').click();
-await p.getByText('He recuperado').waitFor(); assert.equal(await p.getByLabel('Observaciones', { exact: true }).inputValue(), 'A medias');
-await boton(p, 'Guardar en el libro').click(); await p.getByText('en 2 salidas').waitFor(); assert.match(await p.locator('main').innerText(), /Cerro Corregido[\s\S]*2 aterrizajes/);
+await p.getByText('Tienes cambios sin guardar').waitFor(); await abrirRevision(p); await p.getByText('He recuperado').waitFor(); assert.equal(await p.getByLabel('Observaciones', { exact: true }).inputValue(), 'A medias');
+await boton(p, 'Guardar en el libro').click(); await p.getByText('en 2 salidas, 5 aterrizajes').waitFor(); assert.match(await p.locator('main').innerText(), /Cerro Corregido/);
 
 // Un vuelo que ya estaba en el Excel cargado se enlaza en vez de duplicarse
 const p4 = await telefono(); await estrenar(p4);
-await boton(p4, 'Añadir').click(); await p4.locator('.opciones label', { hasText: 'Personal' }).click();
+await boton(p4, 'Traer').click(); await boton(p4, 'Añadir a mano').click(); await p4.locator('.opciones label', { hasText: 'Personal' }).click();
 for (const [k, x] of [['Lugar', 'Orilla'], ['Fecha', '2030-03-02'], ['Salida', '10:00'], ['Llegada', '10:20'], ['Minutos', '18'], ['Aterrizajes', '1'], ['Dron (categoría, marca, modelo)', 'Multirrotor, DJI, Mini 5 Pro'], ['Registro o número de serie', 'S5']]) await p4.getByLabel(k, { exact: true }).fill(x);
 await boton(p4, 'Guardar en el libro').click(); await p4.getByText('en 1 salida').waitFor();
-await copiar(p4, lote([{ ...v(8, '20300302 - Orilla', '2030-03-02T10:01', 1000), dron: { id: 'z', nombre: 'APODO', modelo: '' } }, { ...v(9, '20300309 - Monte', '2030-03-09T10:01', 1000), dron: { id: 'y', nombre: 'OTRO', modelo: '' } }]));
-await boton(p4, 'Pegar vuelos').click(); await p4.getByText('ya está en tu libro').waitFor(); await foto(p4, '10-misma');
-await boton(p4, 'Es la misma, dejar el libro como está').click(); await p4.getByText('AirData llama a este dron «OTRO»').waitFor(); await foto(p4, '11-apodo');
+await copiar(p4, lote([{ ...v(8, '20300302 - Orilla', '2030-03-02T10:01', 1000), dron: { id: 'z', nombre: 'APODO', modelo: '' } }, { ...v(9, '20300309 - Monte', '2030-03-09T10:01', 1000), dron: { id: 'y', nombre: 'OTRO', modelo: '' } }, { ...v(19, '20300320 - Vado', '2030-03-20T10:01', 1000), dron: { id: 'z', nombre: 'APODO', modelo: '' } }]));
+await boton(p4, 'Pegar vuelos').click(); await p4.getByText('Ya está en tu libro. Se enlaza').waitFor(); await foto(p4, '15-lista');
+await p4.getByText('«APODO». ¿Es tu DJI Mini 5 Pro?').waitFor(); await boton(p4, 'Sí, es ese').click(); await p4.getByText('Falta la actividad').waitFor();
+await abrirRevision(p4, 2); assert.equal(await p4.getByLabel('Lugar').inputValue(), 'Vado', 'se abre la salida tocada, no la primera'); await boton(p4, 'No anotar').click(); await p4.getByText('de 2 está').waitFor(); await abrirRevision(p4); await p4.getByText('ya está en tu libro').waitFor(); await foto(p4, '10-misma');
+await boton(p4, 'Es la misma, dejar el libro como está').click(); await p4.getByText('AirData llama a este dron «OTRO»').waitFor(); await abrirRevision(p4); await foto(p4, '11-apodo');
 await p4.getByLabel('Qué dron es').selectOption({ index: 1 }); assert.equal(await p4.getByLabel('Registro o número de serie').inputValue(), 'S5');
 await boton(p4, 'Guardar en el libro').click(); await p4.getByText('en 2 salidas').waitFor();
 // Guardar de una vez las que están claras
 await boton(p4, 'Ajustes').click(); await p4.getByText('Textos habituales').click(); await p4.getByLabel('Actividad y condiciones').selectOption('A3'); await boton(p4, 'Guardar textos').click(); await p4.getByText('Guardado', { exact: true }).waitFor(); await boton(p4, 'Libro').click();
 const w = (n, c, s) => ({ ...v(n, c, s, 700), dron: { id: 'y', nombre: 'OTRO', modelo: '' } });
 await copiar(p4, lote([w(20, '20300401 - Uno', '2030-04-01T10:00'), w(21, '20300402 - Dos*', '2030-04-02T10:00'), w(22, '20300403 - Tres', '2030-04-03T10:00'), w(23, null, '2030-04-04T10:00')]));
-await boton(p4, 'Pegar vuelos').click(); await boton(p4, 'Guardar de una vez las 3 que están claras').click(); await p4.getByText('Otra necesita').waitFor(); await foto(p4, '12-claras');
-await p4.getByLabel(/^Tres/).uncheck(); await boton(p4, 'Guardar las marcadas').click(); await p4.getByText('Quedan 2.').waitFor();
-await boton(p4, 'Libro').click(); await p4.getByText('en 4 salidas').waitFor(); await p4.context().close();
+await boton(p4, 'Pegar vuelos').click(); await boton(p4, 'Guardar 3 salidas').click({ trial: true }); await foto(p4, '12-claras');
+await p4.getByLabel(/^Guardar Tres/).uncheck(); await boton(p4, 'Guardar 2 salidas').click(); await p4.getByText('1 de 2 está lista').waitFor();
+assert.ok(!(await p4.getByLabel(/^Guardar Tres/).isChecked()), 'recuerda la que se dejó fuera');
+// Un apodo nuevo se resuelve en la propia lista
+await copiar(p4, lote([{ ...w(24, '20300405 - Cinco', '2030-04-05T10:00'), dron: { id: 'q', nombre: 'NUEVO', modelo: '' } }])); await boton(p4, 'Pegar vuelos').click();
+await p4.getByLabel('Qué dron es «NUEVO»').selectOption({ index: 1 }); await p4.getByText('2 de 3 están listas').waitFor();
+await boton(p4, 'Guardar 1 salida').click(); await p4.getByText('1 de 2 está lista').waitFor();
+await boton(p4, 'Libro').click(); await p4.getByText('en 5 salidas').waitFor();
+// Filtros del libro: año, mes, dron, operador y búsqueda se combinan con el total
+await boton(p4, '2030').click(); await p4.getByText('en 5 salidas de 2030').waitFor(); await foto(p4, '16-ano');
+await p4.getByRole('button', { name: /^abril, / }).click(); await p4.getByText('en 3 salidas de abril de 2030').waitFor(); assert.equal(await p4.locator('.renglon').count(), 3);
+await p4.locator('.cielo label', { hasText: 'Servicio' }).click(); await p4.getByText('en 1 salida de abril').waitFor();
+await p4.getByLabel('Buscar lugar, dron o nota').fill('no existe'); await p4.getByText('No hay salidas con estos filtros').waitFor(); await foto(p4, '17-nada');
+await boton(p4, 'Quitar los filtros').click(); await p4.getByText(/^en 5 salidas, /).waitFor();
+await p4.getByLabel('Buscar lugar, dron o nota').pressSequentially('orIlla'); await p4.getByText(/^en 1 salida, /).waitFor(); assert.equal(await p4.getByLabel('Buscar lugar, dron o nota').inputValue(), 'orIlla');
+await p4.context().close();
 
 // Horas por dron y por categoría
-assert.match(await p.locator('.renglon').first().innerText(), /Marca Modelo/, 'cada salida enseña su dron');
+assert.match(await p.locator('.renglon').first().innerText(), /Marca Modelo/i, 'cada salida enseña su dron');
 await boton(p, 'Horas').click(); await foto(p, '9-horas');
-{ const t = await p.locator('main').innerText(); assert.match(t, /Marca Modelo\s+1 h 10 min/); assert.match(t, /STS-01\s+35 min 4 s/); assert.match(t, /SORA\s+0 h/); assert.match(t, /Otro\s+35 min/); }
+assert.match(await p.locator('main').innerText(), /Marca Modelo\s+1 h 10 min/i);
+await boton(p, 'Por categoría').click(); await foto(p, '18-categorias');
+{ const t = await p.locator('main').innerText(); assert.match(t, /STS-01\s+35 min 4 s/); assert.match(t, /Sin horas:.*SORA/); assert.match(t, /Otro\s+35 min/); }
+await boton(p, 'Por año').click(); await p.locator('.medida').first().click(); await p.getByText('en 2 salidas de 2030').waitFor();
 
 // Excel
 await boton(p, 'Excel').click(); await foto(p, '6-excel');
@@ -167,7 +187,7 @@ await boton(p2, 'Cargar mi Excel').click();
 await p2.getByText('¿Cuáles fueron del Servicio?').waitFor(); await foto(p2, '7-operadores');
 assert.equal(await p2.locator('input[type=checkbox]:checked').count(), 1);
 await boton(p2, 'Guardar operadores').click(); await p2.getByText('en 2 salidas').waitFor();
-await p2.locator('.renglon').first().click(); await foto(p2, '8-editar');
+await p2.locator('.renglon').first().click(); await boton(p2, 'Corregir esta salida').click(); await foto(p2, '8-editar');
 await boton(p2, 'Borrar del libro').click(); await p2.getByText('en 1 salida').waitFor();
 
 const p3 = await telefono();

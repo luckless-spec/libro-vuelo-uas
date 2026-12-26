@@ -11,7 +11,7 @@ export async function acceso(): Promise<HTMLElement> {
   const caja = h('main', { clase: 'acceso' }, h('div', { clase: 'tapa' }, h('img', { src: './icono-192.png', alt: '', width: 72, height: 72 }), h('h1', {}, 'Libro de vuelo'), h('p', {}, 'Piloto a distancia de UAS')));
   const cuerpo = h('div', { clase: 'hoja' });
   caja.append(cuerpo);
-  const entrar = (d: Datos) => { app.entrar(d); app.ir(app.propuestas().filas.length ? 'revisar' : 'libro'); };
+  const entrar = (d: Datos) => { app.entrar(d); app.ir(app.propuestas().filas.length ? 'traer' : 'libro'); };
 
   const elegirCodigo = (d: Datos, texto: string) => {
     const a = clave('new-password', 'codigo'), b = clave('new-password', 'repetir');

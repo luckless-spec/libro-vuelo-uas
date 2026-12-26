@@ -25,7 +25,7 @@ El control reconoce formas conocidas, no nombres ni lugares, y actúa cuando el 
 
 1. Abre tu lista de vuelos en AirData con Safari y toca el favorito «Pasar al libro» en esa misma pestaña.
 2. Elige desde qué fecha, espera a que lea los vuelos y toca «Copiar».
-3. En la app, toca «Pegar vuelos» y revisa cada salida antes de guardarla.
+3. En la app, toca «Pegar vuelos», comprueba la lista de salidas nuevas y guárdalas.
 
 Cada carpeta de AirData es una salida. Si su nombre termina en `*`, se propone el número de operador del Servicio; si no, el personal. Se puede cambiar siempre.
 
